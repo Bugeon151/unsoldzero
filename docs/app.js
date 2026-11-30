@@ -208,26 +208,22 @@ function renderEvidence() {
 function sampleCsv() {
   const s = state.demo.stores[0];
   const lines = ["date,product,sold,sold_out_hour,discount,holiday,promo"];
-  for (const x of s.series.slice(0, 15)) {
+  for (const x of s.series) {
     s.dates.forEach((d, i) => lines.push([d, `product-${x.product}`, x.sold[i], x.oos[i] ? 22 - x.oos[i] : "", x.discount[i], x.holiday[i], x.activity[i]].join(",")));
   }
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
-  a.download = "unsoldzero-sample.csv";
-  a.click();
-  URL.revokeObjectURL(a.href);
+  return lines.join("\n");
 }
 
-async function upload(file) {
+function readCsv(text, what) {
   const msg = $("#upload-msg");
   msg.className = "";
   try {
-    const store = uz.parseCsv(await file.text(), state.model);
+    const store = uz.parseCsv(text, state.model);
     if (store.dates.length <= uz.HISTORY) throw new Error(`this file covers ${store.dates.length} days. Add more history: 29 days or more are needed.`);
     state.upload = store;
     selectStore(store);
     msg.className = "ok";
-    msg.textContent = `Loaded ${store.series.length} products over ${store.dates.length} days. The order sheet above now shows your store.`;
+    msg.textContent = `Loaded ${what}: ${store.series.length} products over ${store.dates.length} days. The order sheet above now shows this store.`;
     $("#order").scrollIntoView();
   } catch (e) {
     msg.textContent = `Could not read the file: ${e.message}`;
@@ -270,8 +266,8 @@ async function start() {
   });
   $("#replay-pick").addEventListener("change", () => ((state.shown = 24), renderReplay()));
   $("#play").addEventListener("click", play);
-  $("#sample").addEventListener("click", sampleCsv);
-  $("#file").addEventListener("change", (e) => e.target.files[0] && upload(e.target.files[0]));
+  $("#sample").addEventListener("click", () => readCsv(sampleCsv(), "the sample file"));
+  $("#file").addEventListener("change", async (e) => e.target.files[0] && readCsv(await e.target.files[0].text(), "your file"));
   selectStore(state.demo.stores[0]);
 }
 
