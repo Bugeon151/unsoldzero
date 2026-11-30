@@ -1,0 +1,85 @@
+# Devpost submission text
+
+Track: Theme Track, Rethinking Waste.
+
+## Name and tagline
+
+UnsoldZero
+
+Tomorrow's order for every fresh product: 29.9% less food left unsold at the same
+availability, measured on 331,843 real store-product-days.
+
+## Theme Track paragraph: the waste problem and how success is measured
+
+The waste I targeted is fresh food that a store orders but does not sell. The world
+wasted 1.05 billion tonnes of food in 2022, 131 million tonnes of it in retail (UNEP Food
+Waste Index 2024), and preventing waste ranks above every way of treating it (EPA Wasted
+Food Scale). Stores over-order because they plan from recorded sales, and sales are wrong
+on exactly the days that matter: in the data I used, 44% of store-product-days had a
+stockout, so the till stopped counting while people kept coming. I measure success by one
+number: units left unsold while serving the same share of demand. On the dataset's
+official evaluation week UnsoldZero left 29.9% less unsold than the strongest baseline at
+90% of demand served and 30.8% less at 95%; on 179 stores it had never seen, 29.0% and
+30.2%. In a store, the same measure applies: count what is discarded per product each
+week before and after, at equal on-shelf availability.
+
+## What it does
+
+A store uploads its daily sales (date, product, units sold, and optionally the hour a
+product sold out). UnsoldZero returns tomorrow's order quantity for every product at the
+availability the store chooses. It first estimates the demand hidden by stockouts, then
+predicts a range of demand for tomorrow, then picks the order that serves the chosen share
+of that demand. The page also replays past days so a store can see how much each way of
+ordering would have left unsold.
+
+## How I built it
+
+- Data: FreshRetailNet-50K (CC BY 4.0), 50,000 store-product histories of perishables
+  from 898 stores with hourly sales and hourly stock status.
+- Demand recovery: each product's intraday sales shape is learned from days without a
+  stockout; on a stockout day, sales made while in stock are divided by the share of the
+  day those hours cover. Hiding real hours to test it, the estimate was within 1% of the
+  truth; recorded sales were 29% short.
+- Model: LightGBM quantile regression on leak-free features (lags, trailing means,
+  promotion, calendar, stockout history), normalised by each product's own scale so one
+  model serves every product. The deployed variant uses no store or product ids.
+- Evaluation: every policy orders from earlier days only; policies are compared by unsold
+  volume at the same fill rate, with bootstrap intervals over series. Baselines include
+  three store heuristics and a safety-stock rule fed with the same recovered demand.
+- Web app: static, no server. The trees are exported to JSON and evaluated in the browser;
+  a test runs the browser code under Node against the Python values.
+
+## Results
+
+| held-out data | store-product-days | vs strongest baseline, 90% / 95% served | vs 7-day average, 90% / 95% |
+|---|---|---|---|
+| Official evaluation week, all stores | 331,843 | 29.9% / 30.8% | 38.1% / 42.5% |
+| Earlier two-week window | 666,888 | 26.6% / 25.6% | 35.8% / 39.3% |
+| 179 stores never seen, no ids | 68,266 | 29.0% / 30.2% | 37.2% / 42.0% |
+
+With stock that lasts two or three days instead of one, the gap to the strongest baseline
+at 90% served was 36.6% and 35.9%.
+
+## Limits
+
+These are replays of recorded demand, not a field trial. Demand on sold-out days is an
+estimate. Sales in the dataset are normalised, so results are shares, not kilograms. The
+data comes from one retailer in one country.
+
+## What's next
+
+- A pilot with one bakery or grocer: weigh discards for four weeks before and four weeks
+  after, at equal availability.
+- Per-product shelf life and case-pack sizes in the order.
+- Markdown timing: when a product is selling slower than forecast, suggest a discount
+  before it becomes waste.
+
+## Built with
+
+python, lightgbm, polars, numpy, pyarrow, javascript, html, css, node, pytest, github-pages
+
+## Links
+
+- Code: https://github.com/Bugeon151/unsoldzero
+- Live page: https://bugeon151.github.io/unsoldzero/
+- Video: to be added after upload

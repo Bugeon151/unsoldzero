@@ -45,6 +45,9 @@ Full outputs: [results/eval_official.json](results/eval_official.json) and
 [results/holdout14_full.json](results/holdout14_full.json). These are counterfactual
 numbers on real demand records, not a field trial; see the limits below.
 
+Judges: [JUDGES.md](JUDGES.md) is a two-minute guide. The Devpost text is in
+[SUBMISSION.md](SUBMISSION.md) and the video script in [video/script.md](video/script.md).
+
 ## Web app
 
 `docs/` is a static site with no server and no build step. It shows the order sheet for
