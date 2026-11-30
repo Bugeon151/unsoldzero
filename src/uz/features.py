@@ -8,68 +8,56 @@ import polars as pl
 from uz.data import IDS, KEYS
 
 HISTORY = 28  # days of history every feature row needs
-RATIO = ["lag1", "lag7", "lag14", "mean7", "mean14", "dow4", "std14", "clean14"]
-PLAIN = [
-    "scale_log",
-    "oos_lag1",
-    "oos_mean7",
-    "clean_n14",
-    "disc_mean7",
-    "dow",
-    "discount",
-    "holiday_flag",
-    "activity_flag",
-]
+RATIO = ["lag1", "lag7", "lag14", "mean7", "mean14", "dow4", "std14", "r_mean7"]
+PLAIN = ["scale_log", "oos_lag1", "oos_mean7", "disc_mean7", "dow", "discount",
+         "holiday_flag", "activity_flag"]  # fmt: skip
 CATEGORICAL = IDS
 FEATURES = [f"{c}_r" for c in RATIO] + PLAIN + CATEGORICAL
+RULE_COLUMNS = ["lag7", "mean7", "dow4", "std14", "r_lag7", "r_mean7", "r_dow4", "r_std14"]
 
 
-def _past(e: pl.Expr, k: int = 1) -> pl.Expr:
-    return e.shift(k).over(KEYS)
+def _stats(e: pl.Expr, prefix: str) -> list[pl.Expr]:
+    """Lag and trailing statistics of `e` that end on the previous day."""
+    past = e.shift(1)
+    return [
+        *[e.shift(k).over(KEYS).alias(f"{prefix}lag{k}") for k in (1, 7, 14, 21, 28)],
+        *[past.rolling_mean(w).over(KEYS).alias(f"{prefix}mean{w}") for w in (7, 14, 28)],
+        past.rolling_std(14).over(KEYS).alias(f"{prefix}std14"),
+    ]
 
 
-def build(df: pl.DataFrame, eps: float | None = None) -> tuple[pl.DataFrame, float]:
-    """Add features to a frame sorted by (series, day). Rows without full history are dropped.
+def build(df: pl.DataFrame, eps: float) -> pl.DataFrame:
+    """Add features to a frame sorted by (series, day) that has a `demand` column
+    (recovered demand; null where it could not be recovered). Rows without full history
+    are dropped.
 
-    `scale` (28-day mean of recorded sales plus `eps`) normalises targets and lag features
-    so one global model serves series of very different volume. `eps` is returned so the
-    same value can be reused when scoring new data.
+    Unprefixed statistics use the best demand estimate (recovered demand, else recorded
+    sales); `r_` statistics use recorded sales only, as a store sees them. `scale`
+    (28-day mean demand estimate plus `eps`) normalises targets and lag features so one
+    global model serves series of very different volume.
     """
-    s, o = pl.col("sale_amount"), pl.col("stock_hour6_22_cnt")
-    ok = o == 0
-    out = (
-        df.with_columns(day=pl.col("dt").rank("ordinal").over(KEYS).cast(pl.Int32))
+    sold, oos = pl.col("sale_amount"), pl.col("stock_hour6_22_cnt")
+    best = pl.coalesce("demand", "sale_amount")
+    quad = ["lag7", "lag14", "lag21", "lag28"]
+    scale = pl.col("mean28") + eps
+    return (
+        df.with_columns(day=pl.int_range(1, pl.len() + 1, dtype=pl.Int32).over(KEYS))
         .with_columns(
-            lag1=_past(s, 1),
-            lag7=_past(s, 7),
-            lag14=_past(s, 14),
-            lag21=_past(s, 21),
-            lag28=_past(s, 28),
-            mean7=s.shift(1).rolling_mean(7).over(KEYS),
-            mean14=s.shift(1).rolling_mean(14).over(KEYS),
-            mean28=s.shift(1).rolling_mean(28).over(KEYS),
-            std14=s.shift(1).rolling_std(14).over(KEYS),
-            oos_lag1=_past(o, 1),
-            oos_mean7=o.cast(pl.Float32).shift(1).rolling_mean(7).over(KEYS),
-            clean_sum=pl.when(ok).then(s).otherwise(0.0).shift(1).rolling_sum(14).over(KEYS),
-            clean_n14=ok.cast(pl.Float32).shift(1).rolling_sum(14).over(KEYS),
+            *_stats(best, ""),
+            *_stats(sold, "r_"),
+            oos_lag1=oos.shift(1).over(KEYS),
+            oos_mean7=oos.cast(pl.Float32).shift(1).rolling_mean(7).over(KEYS),
             disc_mean7=pl.col("discount").shift(1).rolling_mean(7).over(KEYS),
             dow=pl.col("dt").dt.weekday().cast(pl.Int16),
-            observed=ok,
+            observed=oos == 0,
         )
         .filter(pl.col("day") > HISTORY)
         .with_columns(
-            dow4=pl.mean_horizontal("lag7", "lag14", "lag21", "lag28"),
-            clean14=pl.when(pl.col("clean_n14") > 0)
-            .then(pl.col("clean_sum") / pl.col("clean_n14"))
-            .otherwise(pl.col("mean14")),
+            dow4=pl.mean_horizontal(quad),
+            r_dow4=pl.mean_horizontal([f"r_{c}" for c in quad]),
+            scale=scale,
+            scale_log=scale.log(),
         )
+        .with_columns((pl.col(c) / pl.col("scale")).alias(f"{c}_r") for c in RATIO)
+        .drop("lag21", "lag28", "r_lag21", "r_lag28", "r_lag1", "r_lag14", "r_mean14", "r_mean28")
     )
-    if eps is None:
-        eps = 0.1 * max(float(out["mean28"].mean() or 0.0), 1e-6)
-    scale = pl.col("mean28") + eps
-    ratios = [(pl.col(c) / scale).alias(f"{c}_r") for c in RATIO]
-    out = out.with_columns(*ratios, scale=scale, scale_log=scale.log()).drop(
-        "lag21", "lag28", "clean_sum"
-    )
-    return out, eps

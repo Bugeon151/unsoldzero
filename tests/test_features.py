@@ -1,58 +1,66 @@
 import numpy as np
 import polars as pl
+import pytest
 
 from uz import data
-from uz.features import FEATURES, HISTORY, build
+from uz.features import FEATURES, HISTORY, RULE_COLUMNS, build
 
-TODAY = {"discount", "holiday_flag", "activity_flag", "dow"}  # known before ordering
+EPS = 0.1
 
 
-def test_rows_and_nulls(raw):
-    df = data.normalize(raw)
-    f, eps = build(df)
-    days = df["dt"].n_unique()
-    assert f.height == df.select(data.KEYS).n_unique() * (days - HISTORY)
+@pytest.fixture(scope="module")
+def frame(raw):
+    """Daily frame with the true demand standing in for recovered demand."""
+    df = data.normalize(raw.drop(data.HOURLY))
+    return df.with_columns(demand=raw["true_demand"].cast(pl.Float64))
+
+
+def test_rows_and_nulls(frame):
+    f = build(frame, EPS)
+    assert f.height == frame.select(data.KEYS).n_unique() * (frame["dt"].n_unique() - HISTORY)
     assert f["day"].min() == HISTORY + 1
-    assert eps > 0
-    assert sum(f.select(FEATURES).null_count().row(0)) == 0
+    assert sum(f.select(FEATURES + RULE_COLUMNS).null_count().row(0)) == 0
 
 
-def test_no_leak_from_order_day(raw):
+def test_no_leak_from_order_day(frame):
     """Changing what happened on a day must not change that day's features."""
-    df = data.normalize(raw)
-    last = df["dt"].max()
-    bumped = df.with_columns(
-        sale_amount=pl.when(pl.col("dt") == last)
-        .then(pl.col("sale_amount") * 7 + 3)
-        .otherwise(pl.col("sale_amount")),
-        stock_hour6_22_cnt=pl.when(pl.col("dt") == last)
-        .then(9)
-        .otherwise(pl.col("stock_hour6_22_cnt"))
-        .cast(pl.Int16),
+    last = frame["dt"].max()
+    on = pl.col("dt") == last
+    bumped = frame.with_columns(
+        sale_amount=pl.when(on).then(pl.col("sale_amount") * 7 + 3).otherwise("sale_amount"),
+        demand=pl.when(on).then(pl.col("demand") * 5 + 1).otherwise("demand"),
+        stock_hour6_22_cnt=pl.when(on).then(9).otherwise("stock_hour6_22_cnt").cast(pl.Int16),
     )
-    a, eps = build(df)
-    b, _ = build(bumped, eps)
-    cols = ["scale", *FEATURES]
-    xa = a.filter(pl.col("dt") == last).select(cols).to_numpy()
-    xb = b.filter(pl.col("dt") == last).select(cols).to_numpy()
-    np.testing.assert_array_equal(xa, xb)
+    cols = ["scale", *FEATURES, *RULE_COLUMNS]
+    a = build(frame, EPS).filter(on).select(cols).to_numpy()
+    b = build(bumped, EPS).filter(on).select(cols).to_numpy()
+    np.testing.assert_array_equal(a, b)
 
 
-def test_values_match_manual(raw):
-    df = data.normalize(raw)
-    f, eps = build(df)
-    one = df.filter(pl.col("product_id") == 5)["sale_amount"].to_numpy().astype(np.float64)
-    row = f.filter((pl.col("product_id") == 5) & (pl.col("day") == 40)).row(0, named=True)
+def test_values_match_manual(frame):
+    one = frame.filter((pl.col("store_id") == 2) & (pl.col("product_id") == 5))
+    dem, sold = one["demand"].to_numpy(), one["sale_amount"].to_numpy().astype(np.float64)
+    row = (
+        build(frame, EPS)
+        .filter((pl.col("store_id") == 2) & (pl.col("product_id") == 5) & (pl.col("day") == 40))
+        .row(0, named=True)
+    )
     i = 39  # zero-based index of day 40
-    assert np.isclose(row["lag7"], one[i - 7], rtol=1e-5)
-    assert np.isclose(row["mean7"], one[i - 7 : i].mean(), rtol=1e-5)
-    assert np.isclose(row["dow4"], one[[i - 7, i - 14, i - 21, i - 28]].mean(), rtol=1e-5)
-    assert np.isclose(row["scale"], one[i - 28 : i].mean() + eps, rtol=1e-5)
-    assert np.isclose(row["mean7_r"], row["mean7"] / row["scale"], rtol=1e-5)
+    close = lambda a, b: np.isclose(a, b, rtol=1e-5)  # noqa: E731
+    assert close(row["lag7"], dem[i - 7]) and close(row["r_lag7"], sold[i - 7])
+    assert close(row["mean7"], dem[i - 7 : i].mean())
+    assert close(row["r_mean7"], sold[i - 7 : i].mean())
+    assert close(row["dow4"], dem[[i - 7, i - 14, i - 21, i - 28]].mean())
+    assert close(row["r_std14"], sold[i - 14 : i].std(ddof=1))
+    assert close(row["scale"], dem[i - 28 : i].mean() + EPS)
+    assert close(row["mean7_r"], row["mean7"] / row["scale"])
 
 
-def test_eps_reused(raw):
-    df = data.normalize(raw)
-    _, eps = build(df)
-    f, eps2 = build(df.filter(pl.col("product_id") < 50), eps)
-    assert eps2 == eps and f.height > 0
+def test_missing_demand_falls_back_to_recorded_sales(frame):
+    at = (pl.col("store_id") == 0) & (pl.col("product_id") == 0)
+    day33 = frame.filter(at)["dt"][32]
+    holed = frame.with_columns(
+        demand=pl.when(at & (pl.col("dt") == day33)).then(None).otherwise("demand")
+    )
+    row = build(holed, EPS).filter(at & (pl.col("day") == 34)).row(0, named=True)
+    assert np.isclose(row["lag1"], frame.filter(at)["sale_amount"][32], rtol=1e-6)

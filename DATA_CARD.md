@@ -19,15 +19,16 @@ differs.
 
 ## What this project uses
 
-Daily columns only: the seven id columns, `dt`, `sale_amount`, `stock_hour6_22_cnt`,
-`discount`, `holiday_flag`, `activity_flag`.
+The seven id columns, `dt`, `sale_amount`, `stock_hour6_22_cnt`, `discount`,
+`holiday_flag`, `activity_flag`, and the hourly columns `hours_sale` and
+`hours_stock_status` (1 = out of stock). Weather columns are not used.
 
 ## Limits that shape every number reported here
 
 - `sale_amount` is normalised by an undisclosed constant, so results are ratios, not
   kilograms or currency.
-- Sales are censored by stockouts. A day counts as fully observed only when
-  `stock_hour6_22_cnt == 0`; scoring uses those days.
+- Sales are censored by stockouts on 44% of store-product-days. Demand on those days is
+  recovered from in-stock hours (`uz.recovery`) and is an estimate.
 - Shelf life per product is not provided. The backtest assumes anything unsold at the end
   of the day is lost (one-day shelf life).
 - Stores, products and categories are anonymised ids from one retailer in one country.

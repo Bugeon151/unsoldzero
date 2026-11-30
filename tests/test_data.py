@@ -7,8 +7,11 @@ from uz import data
 def test_normalize_types_and_order(raw):
     df = data.normalize(raw.sample(fraction=1.0, shuffle=True, seed=1))
     assert df.schema["dt"] == pl.Date and df.schema["sale_amount"] == pl.Float32
-    assert df.height == raw.height
+    assert df.schema["hours_sale"] == pl.Array(pl.Float32, 24)
+    assert df.schema["hours_stock_status"] == pl.Array(pl.Int8, 24)
+    assert df.height == raw.height and "true_demand" not in df.columns
     assert df.equals(df.sort([*data.KEYS, "dt"]))
+    assert df.select(data.KEYS).equals(raw.select(pl.col(data.KEYS).cast(pl.Int32)))
 
 
 def test_missing_column_rejected(raw):
@@ -27,14 +30,14 @@ def test_duplicate_day_rejected(raw):
         data.normalize(pl.concat([raw, raw.head(1)]))
 
 
-def test_hash_checked_only_for_official_names(raw, tmp_path):
-    fake, other = tmp_path / "train.parquet", tmp_path / "synth.parquet"
+def test_hash_checked_only_for_official_names(raw, path, tmp_path):
+    fake = tmp_path / "train.parquet"
     raw.write_parquet(fake)
-    raw.write_parquet(other)
     with pytest.raises(ValueError, match="sha256"):
-        data.load_daily(fake)
-    assert data.load_daily(other).height == raw.height
-    assert data.load_daily(fake, check_hash=False).height == raw.height
+        data.load(fake)
+    assert data.load(fake, check_hash=False).height == raw.height
+    daily, hourly = data.load(path), data.load(path, hourly=True)
+    assert daily.columns == data.DAILY and hourly.columns == [*data.DAILY, *data.HOURLY]
 
 
 def test_splits_concatenate_into_one_gap_free_frame(raw, tmp_path):
@@ -42,4 +45,4 @@ def test_splits_concatenate_into_one_gap_free_frame(raw, tmp_path):
     a, b = tmp_path / "a.parquet", tmp_path / "b.parquet"
     raw.filter(pl.col("dt") <= cut).write_parquet(a)
     raw.filter(pl.col("dt") > cut).write_parquet(b)
-    assert data.load_daily(a, b).height == raw.height
+    assert data.load(a, b).height == raw.height

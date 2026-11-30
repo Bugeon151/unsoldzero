@@ -23,15 +23,13 @@ class Sums:
     lost: np.ndarray  # (S, P)
     demand: np.ndarray  # (S,)
 
-    def curve(self, idx: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-        """(fill rate, unsold per unit of demand) per sweep point, optionally on a resample."""
-        u, lo, d = (
-            (self.unsold, self.lost, self.demand)
-            if idx is None
-            else (self.unsold[idx], self.lost[idx], self.demand[idx])
-        )
-        tot = d.sum()
-        return 1.0 - lo.sum(0) / tot, u.sum(0) / tot
+    def curve(self, w: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """(fill rate, unsold per unit of demand) per sweep point; `w` are optional
+        per-series weights such as bootstrap resampling counts."""
+        if w is None:
+            w = np.ones(self.demand.size)
+        tot = w @ self.demand
+        return 1.0 - (w @ self.lost) / tot, (w @ self.unsold) / tot
 
 
 def sweep(name: str, params, orders, demand: np.ndarray, series: np.ndarray, n_series: int) -> Sums:
@@ -62,19 +60,34 @@ def unsold_at(fill: np.ndarray, unsold: np.ndarray, target: float) -> float:
     return float(np.interp(target, f, u))
 
 
-def reduction(model: Sums, base: Sums, target: float, idx: np.ndarray | None = None) -> float:
+def reduction(model: Sums, base: Sums, target: float, w: np.ndarray | None = None) -> float:
     """Share of the baseline's unsold volume removed by the model at the same fill rate."""
-    m = unsold_at(*model.curve(idx), target)
-    b = unsold_at(*base.curve(idx), target)
+    m = unsold_at(*model.curve(w), target)
+    b = unsold_at(*base.curve(w), target)
     return 1.0 - m / b if b > 0 else float("nan")
 
 
 def bootstrap(
-    model: Sums, base: Sums, target: float, n: int = 500, seed: int = 0
-) -> tuple[float, float]:
-    """95% interval of `reduction` under resampling of series."""
+    model: Sums, bases: dict[str, Sums], targets, n: int = 500, seed: int = 0
+) -> dict[str, dict[float, tuple[float, float]]]:
+    """95% intervals of `reduction` for every baseline and target, resampling series
+    with replacement (the same resamples are shared across baselines and targets)."""
     rng = np.random.default_rng(seed)
     s = model.demand.size
-    vals = [reduction(model, base, target, rng.integers(0, s, s)) for _ in range(n)]
-    lo, hi = np.nanpercentile(vals, [2.5, 97.5])
-    return float(lo), float(hi)
+    draws = {name: {t: [] for t in targets} for name in bases}
+    for _ in range(n):
+        w = rng.multinomial(s, np.full(s, 1.0 / s)).astype(np.float64)
+        mc = model.curve(w)
+        for name, base in bases.items():
+            bc = base.curve(w)
+            for t in targets:
+                m, b = unsold_at(*mc, t), unsold_at(*bc, t)
+                draws[name][t].append(1.0 - m / b if b > 0 else np.nan)
+    out = {}
+    for name, per in draws.items():
+        out[name] = {}
+        for t, vals in per.items():
+            ok = np.isfinite(vals)
+            lo, hi = np.percentile(np.asarray(vals)[ok], [2.5, 97.5]) if ok.any() else (np.nan,) * 2
+            out[name][t] = (float(lo), float(hi))
+    return out

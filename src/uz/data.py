@@ -1,4 +1,4 @@
-"""FreshRetailNet-50K loading: daily columns only, typed, sorted and gap-checked."""
+"""FreshRetailNet-50K loading: typed, sorted and gap-checked, with optional hourly arrays."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ IDS = [
 ]
 MEASURES = ["sale_amount", "stock_hour6_22_cnt", "discount", "holiday_flag", "activity_flag"]
 DAILY = [*IDS, "dt", *MEASURES]
+HOURLY = ["hours_sale", "hours_stock_status"]  # 24 values each; status 1 = out of stock
 
 # Published on the dataset's Hugging Face file pages (Dingdong-Inc/FreshRetailNet-50K, v1.0).
 SHA256 = {
@@ -43,17 +44,24 @@ def verify(path: str | Path) -> None:
 
 
 def normalize(df: pl.DataFrame) -> pl.DataFrame:
-    """Cast to compact dtypes, sort by series and day, and require gap-free daily series."""
+    """Cast to compact dtypes, sort by series and day, and require gap-free daily series.
+    Hourly columns, when present, become fixed-width arrays."""
     missing = [c for c in DAILY if c not in df.columns]
     if missing:
         raise ValueError(f"missing columns: {missing}")
     dt = pl.col("dt")
-    df = df.select(DAILY).with_columns(
+    hourly = [c for c in HOURLY if c in df.columns]
+    df = df.select(*DAILY, *hourly).with_columns(
         dt.str.to_date() if df.schema["dt"] == pl.String else dt.cast(pl.Date),
         pl.col(IDS).cast(pl.Int32),
         pl.col("sale_amount", "discount").cast(pl.Float32),
         pl.col("stock_hour6_22_cnt", "holiday_flag", "activity_flag").cast(pl.Int16),
     )
+    if hourly:
+        df = df.with_columns(
+            pl.col("hours_sale").cast(pl.List(pl.Float32)).list.to_array(24),
+            pl.col("hours_stock_status").cast(pl.List(pl.Int8)).list.to_array(24),
+        )
     span = df.group_by(KEYS).agg(
         n=pl.len(), days=(dt.max() - dt.min()).dt.total_days() + 1, uniq=dt.n_unique()
     )
@@ -63,11 +71,12 @@ def normalize(df: pl.DataFrame) -> pl.DataFrame:
     return df.sort([*KEYS, "dt"])
 
 
-def load_daily(*paths: str | Path, check_hash: bool = True) -> pl.DataFrame:
-    """Read one or more splits (e.g. train then eval) into one gap-checked daily frame."""
+def load(*paths: str | Path, hourly: bool = False, check_hash: bool = True) -> pl.DataFrame:
+    """Read one or more splits (e.g. train then eval) into one gap-checked frame."""
+    cols = [*DAILY, *HOURLY] if hourly else DAILY
     frames = []
     for p in paths:
         if check_hash:
             verify(p)
-        frames.append(pl.read_parquet(p, columns=DAILY))
+        frames.append(pl.read_parquet(p, columns=cols))
     return normalize(pl.concat(frames, how="vertical_relaxed"))

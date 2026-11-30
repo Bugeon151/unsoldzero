@@ -29,13 +29,13 @@ def matrix(df: pl.DataFrame) -> np.ndarray:
 
 
 def fit(df: pl.DataFrame, alpha: float, rounds: int = 200, threads: int = 0) -> lgb.Booster:
-    """Fit one quantile on rows with fully observed demand, weighted by volume so the
-    loss matches volume-weighted unsold/lost units."""
-    df = df.filter(pl.col("observed"))
+    """Fit one quantile of demand / scale on rows with a demand value, weighted by scale
+    so the loss matches volume-weighted unsold and lost units."""
+    df = df.filter(pl.col("demand").is_not_null())
     scale = df["scale"].to_numpy().astype(np.float64)
     data = lgb.Dataset(
         matrix(df),
-        label=df["sale_amount"].to_numpy().astype(np.float64) / scale,
+        label=df["demand"].to_numpy().astype(np.float64) / scale,
         weight=scale,
         feature_name=FEATURES,
         categorical_feature=CATEGORICAL,

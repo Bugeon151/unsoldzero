@@ -5,15 +5,13 @@ import pytest
 
 from uz import gate
 from uz.model import QUANTILES
+from uz.policies import BASELINES, PRACTICE
 
 
 @pytest.fixture(scope="module")
-def res(raw, tmp_path_factory):
-    path = tmp_path_factory.mktemp("d") / "synth.parquet"
-    raw.write_parquet(path)
-    return gate.clean(
-        gate.run(str(path), fit_series=250, test_days=14, rounds=80, boot=50, threads=2)
-    )
+def res(path):
+    out = gate.run(path, fit_series=250, test_days=14, rounds=80, boot=50, threads=2)
+    return gate.clean(out)
 
 
 def test_result_is_strict_json(res):
@@ -21,11 +19,14 @@ def test_result_is_strict_json(res):
 
 
 def test_data_accounting(res):
-    d = res["data"]
-    assert d["series"] == 300 and d["fit_series"] == 250
-    assert d["held_out_rows"] == 300 * 14
-    assert 0 < d["scored_rows"] < d["held_out_rows"]
-    assert d["scored_share_of_rows"] == pytest.approx(d["scored_rows"] / d["held_out_rows"])
+    d, g = res["data"], res["groups"]
+    assert d["series"] == 320 and d["fit_series"] == 250
+    assert d["held_out_rows"] == 320 * 14
+    assert 0 < d["scored_rows"] <= d["held_out_rows"]
+    assert g["all"]["rows"] == d["scored_rows"]
+    assert sum(g[k]["rows"] for k in ("no_stockout", "out_1_3h", "out_4h_plus")) == d["scored_rows"]
+    assert d["recovered_over_recorded"] > 1.05
+    assert abs(d["censor_check"]["recovered_bias"]) < 0.05
 
 
 def test_model_frontier_rises_with_quantile(res):
@@ -36,13 +37,18 @@ def test_model_frontier_rises_with_quantile(res):
 
 def test_model_beats_promo_blind_rules_on_synthetic(res):
     """The generator has a promo lift the rules cannot see, so the model must win."""
-    for name in ("last_week", "ma7", "dow4"):
-        row = next(r for r in res["compare"][name] if r["fill"] == 0.9)
+    compare = res["groups"]["all"]["compare"]
+    assert set(compare) == set(BASELINES)
+    for name in compare:
+        row = next(r for r in compare[name] if r["fill"] == 0.9)
         assert row["reduction"] > 0.1, name
-    assert res["wape"]["unsoldzero_q50"] < min(res["wape"][b] for b in ("last_week", "ma7", "dow4"))
+        assert row["ci95"][0] <= row["reduction"] <= row["ci95"][1]
+    assert res["wape"]["unsoldzero_q50"] < min(res["wape"][b] for b in PRACTICE)
 
 
 def test_gate_verdict_consistent(res):
     g = res["gate"]
     assert g["passed"] == (g["min_reduction"] >= g["threshold"])
-    assert "PASS" in gate.report(res) or "FAIL" in gate.report(res)
+    for row in g["targets"].values():
+        assert row["any_baseline"]["reduction"] <= row["store_practice"]["reduction"] + 1e-12
+    assert ("PASS" if g["passed"] else "FAIL") in gate.report(res)
