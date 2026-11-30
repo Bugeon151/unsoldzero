@@ -13,6 +13,7 @@ PLAIN = ["scale_log", "oos_lag1", "oos_mean7", "disc_mean7", "dow", "discount",
          "holiday_flag", "activity_flag"]  # fmt: skip
 CATEGORICAL = IDS
 FEATURES = [f"{c}_r" for c in RATIO] + PLAIN + CATEGORICAL
+PORTABLE = [f for f in FEATURES if f not in CATEGORICAL]  # usable for stores never seen
 RULE_COLUMNS = ["lag7", "mean7", "dow4", "std14", "r_lag7", "r_mean7", "r_dow4", "r_std14"]
 
 

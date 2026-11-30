@@ -24,21 +24,27 @@ PARAMS = {
 }
 
 
-def matrix(df: pl.DataFrame) -> np.ndarray:
-    return df.select(FEATURES).to_numpy().astype(np.float32)
+def matrix(df: pl.DataFrame, features: list[str] = FEATURES) -> np.ndarray:
+    return df.select(features).to_numpy().astype(np.float32)
 
 
-def fit(df: pl.DataFrame, alpha: float, rounds: int = 200, threads: int = 0) -> lgb.Booster:
+def fit(
+    df: pl.DataFrame,
+    alpha: float,
+    rounds: int = 200,
+    threads: int = 0,
+    features: list[str] = FEATURES,
+) -> lgb.Booster:
     """Fit one quantile of demand / scale on rows with a demand value, weighted by scale
     so the loss matches volume-weighted unsold and lost units."""
     df = df.filter(pl.col("demand").is_not_null())
     scale = df["scale"].to_numpy().astype(np.float64)
     data = lgb.Dataset(
-        matrix(df),
+        matrix(df, features),
         label=df["demand"].to_numpy().astype(np.float64) / scale,
         weight=scale,
-        feature_name=FEATURES,
-        categorical_feature=CATEGORICAL,
+        feature_name=features,
+        categorical_feature=[c for c in CATEGORICAL if c in features],
         free_raw_data=True,
     )
     return lgb.train({**PARAMS, "alpha": alpha, "num_threads": threads}, data, rounds)
@@ -46,4 +52,5 @@ def fit(df: pl.DataFrame, alpha: float, rounds: int = 200, threads: int = 0) -> 
 
 def predict(booster: lgb.Booster, df: pl.DataFrame) -> np.ndarray:
     """Order quantity in the units of `sale_amount`."""
-    return np.maximum(booster.predict(matrix(df)), 0.0) * df["scale"].to_numpy()
+    x = matrix(df, booster.feature_name())
+    return np.maximum(booster.predict(x), 0.0) * df["scale"].to_numpy()

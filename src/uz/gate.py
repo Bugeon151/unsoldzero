@@ -20,7 +20,7 @@ import polars as pl
 
 from uz import backtest as bt
 from uz.data import HOURLY, KEYS, load
-from uz.features import RULE_COLUMNS, build
+from uz.features import FEATURES, PORTABLE, RULE_COLUMNS, build
 from uz.model import QUANTILES, fit, predict
 from uz.policies import BASELINES, PRACTICE
 from uz.recovery import WINDOW, profiles, recover
@@ -97,7 +97,11 @@ def run(
     check_hash: bool = True,
     boot: int = 500,
     threads: int = 0,
+    holdout_stores: float = 0.0,
+    portable: bool = False,
 ) -> dict:
+    """`holdout_stores` keeps that share of stores out of fitting and scores only them;
+    `portable` drops the id features so the model can serve stores it has never seen."""
     t0 = time.time()
     paths = [train] if isinstance(train, str) else list(train)
     feats, cut, info = prepare(paths, test_days, seed, check_hash)
@@ -106,13 +110,21 @@ def run(
     pick = pick.sample(n=min(fit_series, pick.height), seed=seed)
     fit_df = feats.filter(pl.col("day") <= cut).join(pick, on=KEYS, how="semi")
     held = feats.filter(pl.col("day") > cut)
+    if holdout_stores:
+        stores = feats["store_id"].unique().sort()
+        unseen = stores.sample(fraction=holdout_stores, seed=seed).implode()
+        fit_df = fit_df.filter(~pl.col("store_id").is_in(unseen))
+        held = held.filter(pl.col("store_id").is_in(unseen))
+    features = PORTABLE if portable else FEATURES
     test = held.filter(pl.col("demand").is_not_null())
     d, sid = test["demand"].to_numpy().astype(np.float64), test["sid"].to_numpy()
     hours = test["stock_hour6_22_cnt"].to_numpy()
     cols = {c: test[c].to_numpy().astype(np.float64) for c in RULE_COLUMNS}
     grids = {**{k: g for k, (g, _) in BASELINES.items()}, "unsoldzero": np.array(QUANTILES)}
     orders = {k: [rule(cols, p) for p in grid] for k, (grid, rule) in BASELINES.items()}
-    orders["unsoldzero"] = [predict(fit(fit_df, a, rounds, threads), test) for a in QUANTILES]
+    orders["unsoldzero"] = [
+        predict(fit(fit_df, a, rounds, threads, features), test) for a in QUANTILES
+    ]
 
     def sums(mask: np.ndarray) -> dict[str, bt.Sums]:
         return {
@@ -202,7 +214,9 @@ def run(
             "held_out_last_day": str(held["dt"].max()),
             "held_out_rows": held.height,
             "scored_rows": test.height,
-            "fit_series": pick.height,
+            "scored_stores": test["store_id"].n_unique(),
+            "fit_stores": fit_df["store_id"].n_unique(),
+            "fit_series": fit_df.select(KEYS).n_unique(),
             "fit_rows": fit_df.filter(pl.col("demand").is_not_null()).height,
         },
         "groups": groups,
@@ -228,6 +242,8 @@ def run(
             "rounds": rounds,
             "seed": seed,
             "bootstrap": boot,
+            "holdout_stores": holdout_stores,
+            "features": features,
             "quantiles": list(QUANTILES),
         },
         "seconds": round(time.time() - t0, 1),
@@ -293,11 +309,14 @@ def main() -> None:
     ap.add_argument("--rounds", type=int, default=200)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--threads", type=int, default=0)
+    ap.add_argument("--holdout-stores", type=float, default=0.0)
+    ap.add_argument("--portable", action="store_true")
     ap.add_argument("--no-hash", action="store_true")
     a = ap.parse_args()
     res = run(
-        a.train, a.fit_series, a.test_days, a.rounds, a.seed, not a.no_hash, threads=a.threads
-    )
+        a.train, a.fit_series, a.test_days, a.rounds, a.seed, not a.no_hash,
+        threads=a.threads, holdout_stores=a.holdout_stores, portable=a.portable,
+    )  # fmt: skip
     res = clean(res)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -20,7 +20,7 @@ def test_result_is_strict_json(res):
 
 def test_data_accounting(res):
     d, g = res["data"], res["groups"]
-    assert d["series"] == 320 and d["fit_series"] == 250
+    assert d["series"] == 320 and d["fit_series"] == 250 and d["fit_stores"] == 8
     assert d["held_out_rows"] == 320 * 14
     assert 0 < d["scored_rows"] <= d["held_out_rows"]
     assert g["all"]["rows"] == d["scored_rows"]
@@ -75,3 +75,14 @@ def test_several_splits_match_one_file(raw, path, tmp_path):
     one, two = gate.run(path, **kw), gate.run([str(a), str(b)], **kw)
     assert one["groups"]["all"]["compare"] == two["groups"]["all"]["compare"]
     assert one["data"]["held_out_first_day"] == "2024-05-23"
+
+
+def test_unseen_stores_with_portable_model(path):
+    out = gate.run(path, fit_series=320, test_days=14, rounds=60, boot=5, threads=2,
+                   holdout_stores=0.25, portable=True)  # fmt: skip
+    d = out["data"]
+    assert d["scored_stores"] == 2 and d["fit_stores"] == 6
+    assert d["held_out_rows"] == 2 * 40 * 14 and d["fit_series"] == 6 * 40
+    assert not set(out["config"]["features"]) & {"store_id", "product_id", "city_id"}
+    row = next(r for r in out["groups"]["all"]["compare"]["ma7"] if r["fill"] == 0.9)
+    assert row["reduction"] > 0.1
