@@ -50,6 +50,39 @@ def sweep(name: str, params, orders, demand: np.ndarray, series: np.ndarray, n_s
     )
 
 
+def shelf_sweep(name: str, params, targets, demand: np.ndarray, shelf_life: int) -> Sums:
+    """Sweep with stock that lasts `shelf_life` days.
+
+    `targets` yields one (series, days) array of order-up-to levels per parameter and
+    `demand` has the same shape. Each day the order tops stock up to the target, demand
+    takes the oldest units first, and units still unsold on their last day are discarded.
+    Stock left when the window closes is counted as unsold as well. With a shelf life of
+    one day this equals `sweep`.
+    """
+    d = demand.astype(np.float64)
+    n, days = d.shape
+    unsold, lost = [], []
+    for target in targets:
+        target = np.maximum(np.asarray(target, dtype=np.float64), 0.0)
+        stock = np.zeros((n, shelf_life))  # column = age in days, 0 = delivered today
+        u, lo = np.zeros(n), np.zeros(n)
+        for t in range(days):
+            stock[:, 0] = np.maximum(target[:, t] - stock[:, 1:].sum(1), 0.0)
+            need = d[:, t].copy()
+            for age in range(shelf_life - 1, -1, -1):
+                take = np.minimum(stock[:, age], need)
+                stock[:, age] -= take
+                need -= take
+            lo += need
+            u += stock[:, -1]
+            stock[:, 1:] = stock[:, :-1]
+            stock[:, 0] = 0.0
+        unsold.append(u + stock.sum(1))
+        lost.append(lo)
+    return Sums(name, np.asarray(params, dtype=np.float64), np.stack(unsold, 1),
+                np.stack(lost, 1), d.sum(1))  # fmt: skip
+
+
 def unsold_at(fill: np.ndarray, unsold: np.ndarray, target: float) -> float:
     """Unsold-per-demand at a target fill rate by linear interpolation along the frontier;
     NaN if the sweep does not bracket the target."""

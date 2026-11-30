@@ -28,6 +28,7 @@ from uz.recovery import WINDOW, profiles, recover
 TARGETS = (0.80, 0.85, 0.90, 0.95)
 GATE_TARGETS = (0.90, 0.95)
 THRESHOLD = 0.15
+SHELF_LIVES = (1, 2, 3)
 GROUPS = {"all": (0, 99), "no_stockout": (0, 0), "out_1_3h": (1, 3), "out_4h_plus": (4, 99)}
 
 
@@ -50,9 +51,9 @@ def censor_check(hs, out, prof_rows, clean_days: np.ndarray, donors: np.ndarray,
     }
 
 
-def prepare(train: str, test_days: int, seed: int, check_hash: bool):
+def prepare(paths: list[str], test_days: int, seed: int, check_hash: bool):
     """Load, recover demand, build features. Returns (features, cut day, info)."""
-    raw = load(train, hourly=True, check_hash=check_hash).with_columns(
+    raw = load(*paths, hourly=True, check_hash=check_hash).with_columns(
         sid=pl.struct(KEYS).rle_id().cast(pl.Int64),
         day=pl.int_range(1, pl.len() + 1, dtype=pl.Int32).over(KEYS),
     )
@@ -88,7 +89,7 @@ def prepare(train: str, test_days: int, seed: int, check_hash: bool):
 
 
 def run(
-    train: str,
+    train: str | list[str],
     fit_series: int = 15000,
     test_days: int = 14,
     rounds: int = 200,
@@ -98,7 +99,8 @@ def run(
     threads: int = 0,
 ) -> dict:
     t0 = time.time()
-    feats, cut, info = prepare(train, test_days, seed, check_hash)
+    paths = [train] if isinstance(train, str) else list(train)
+    feats, cut, info = prepare(paths, test_days, seed, check_hash)
     n = info["series"]
     pick = feats.select(KEYS).unique(maintain_order=True)
     pick = pick.sample(n=min(fit_series, pick.height), seed=seed)
@@ -147,6 +149,31 @@ def run(
         if g == "all":
             total = s
 
+    # multi-day shelf life, on series whose whole held-out window has a demand value
+    whole = np.bincount(sid, minlength=n)[sid] == test_days
+    grid_d = d[whole].reshape(-1, test_days)
+    shelf = {"series": int(grid_d.shape[0]), "by_days": {}}
+    for life in SHELF_LIVES:
+        ss = {
+            k: bt.shelf_sweep(
+                k, grids[k], (q[whole].reshape(-1, test_days) for q in qs), grid_d, life
+            )
+            for k, qs in orders.items()
+        }
+        rows = {}
+        for t in GATE_TARGETS:
+            reach = [b for b in BASELINES if np.isfinite(at(ss[b], t))]
+            best = min(reach, key=lambda b: at(ss[b], t)) if reach else None
+            rows[str(t)] = {
+                "model_unsold": at(ss["unsoldzero"], t),
+                "strongest": best,
+                "reduction_vs_strongest": (
+                    bt.reduction(ss["unsoldzero"], ss[best], t) if best else float("nan")
+                ),
+                "reduction_vs_ma7": bt.reduction(ss["unsoldzero"], ss["ma7"], t),
+            }
+        shelf["by_days"][str(life)] = rows
+
     def strongest(names, t: float) -> str | None:
         reach = [b for b in names if np.isfinite(at(total[b], t))]
         return min(reach, key=lambda b: at(total[b], t)) if reach else None
@@ -171,12 +198,15 @@ def run(
         "data": {
             **info,
             "held_out_days": test_days,
+            "held_out_first_day": str(held["dt"].min()),
+            "held_out_last_day": str(held["dt"].max()),
             "held_out_rows": held.height,
             "scored_rows": test.height,
             "fit_series": pick.height,
             "fit_rows": fit_df.filter(pl.col("demand").is_not_null()).height,
         },
         "groups": groups,
+        "shelf_life": shelf,
         "frontiers": {
             k: {
                 "params": s.params.tolist(),
@@ -230,6 +260,15 @@ def report(res: dict) -> str:
                 ci = f" ({pct(r['ci95'][0])} to {pct(r['ci95'][1])})" if "ci95" in r else ""
                 cells.append(pct(r["reduction"]) + ci)
             lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    sh = res["shelf_life"]
+    lines.append(f"\n### shelf life ({sh['series']} series with a complete window)")
+    for life, rows in sh["by_days"].items():
+        for t, v in rows.items():
+            lines.append(
+                f"{life}d @ {float(t):.0%} fill: model unsold {v['model_unsold']:.4f}, "
+                f"vs {v['strongest']} {pct(v['reduction_vs_strongest'])}, "
+                f"vs ma7 {pct(v['reduction_vs_ma7'])}"
+            )
     g = res["gate"]
     lines.append("")
     for t, row in g["targets"].items():
@@ -247,7 +286,7 @@ def report(res: dict) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--train", required=True)
+    ap.add_argument("--train", required=True, nargs="+", help="splits in time order")
     ap.add_argument("--out", default="results/gate.json")
     ap.add_argument("--fit-series", type=int, default=15000)
     ap.add_argument("--test-days", type=int, default=14)

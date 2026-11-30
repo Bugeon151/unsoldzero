@@ -52,3 +52,26 @@ def test_gate_verdict_consistent(res):
     for row in g["targets"].values():
         assert row["any_baseline"]["reduction"] <= row["store_practice"]["reduction"] + 1e-12
     assert ("PASS" if g["passed"] else "FAIL") in gate.report(res)
+
+
+def test_shelf_life_block(res):
+    sh = res["shelf_life"]
+    assert 0 < sh["series"] <= 320 and set(sh["by_days"]) == {"1", "2", "3"}
+    one = sh["by_days"]["1"]["0.9"]["model_unsold"]
+    assert (
+        one
+        >= sh["by_days"]["2"]["0.9"]["model_unsold"]
+        >= sh["by_days"]["3"]["0.9"]["model_unsold"]
+    )
+
+
+def test_several_splits_match_one_file(raw, path, tmp_path):
+    import polars as pl
+
+    a, b = tmp_path / "a.parquet", tmp_path / "b.parquet"
+    raw.filter(pl.col("dt") <= "2024-05-22").write_parquet(a)
+    raw.filter(pl.col("dt") > "2024-05-22").write_parquet(b)
+    kw = dict(fit_series=100, test_days=14, rounds=20, boot=5, threads=2)
+    one, two = gate.run(path, **kw), gate.run([str(a), str(b)], **kw)
+    assert one["groups"]["all"]["compare"] == two["groups"]["all"]["compare"]
+    assert one["data"]["held_out_first_day"] == "2024-05-23"
