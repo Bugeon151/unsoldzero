@@ -1,0 +1,49 @@
+// Cross-language check: recompute features, orders and a store backtest from a fixture
+// written by the Python tests and compare with the Python values.
+import { readFileSync } from "node:fs";
+import { backtest, features, order, parseCsv, planOf, recoverDaily } from "../uz.js";
+
+const fx = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const { model, store, expect } = fx;
+const fail = (msg) => {
+  console.error(msg);
+  process.exit(1);
+};
+const rel = (a, b) => Math.abs(a - b) / Math.max(Math.abs(b), 1e-9);
+
+let worstFeature = 0;
+let close = 0;
+for (const e of expect.rows) {
+  const s = store.series[e.series];
+  const plan = planOf(s, e.t, store.dates[e.t]);
+  const { x, scale } = features(s, e.t, model.eps, plan);
+  if (rel(scale, e.scale) > 1e-6) fail(`scale ${scale} != ${e.scale}`);
+  x.forEach((v, i) => {
+    const d = Math.abs(v - e.x[i]) / Math.max(Math.abs(e.x[i]), 1);
+    worstFeature = Math.max(worstFeature, d);
+  });
+  const q = order(model.models[e.level].trees, s, e.t, model.eps, plan);
+  if (rel(q, e.order) < 1e-4 || Math.abs(q - e.order) < 1e-7) close++;
+}
+if (worstFeature > 1e-5) fail(`feature mismatch ${worstFeature}`);
+const share = close / expect.rows.length;
+if (share < 0.99) fail(`only ${share} of orders match`);
+
+const bt = backtest(model, expect.backtest.level, store, expect.backtest.from, expect.backtest.to);
+for (const key of ["demand", "fill"]) {
+  if (rel(bt.totals[key], expect.backtest[key]) > 1e-3) fail(`backtest ${key} ${bt.totals[key]}`);
+}
+if (rel(bt.totals.uz.unsold, expect.backtest.unsold) > 5e-3) fail(`unsold ${bt.totals.uz.unsold}`);
+if (Math.abs(bt.totals.ruleFill - bt.totals.fill) > 1e-6) fail("rule not matched on fill");
+
+const r = recoverDaily(6, 14, { window: [6, 22], profile: new Array(16).fill(1 / 16), floor: 0.2 });
+if (rel(r.demand, 12) > 1e-9 || r.oos !== 8) fail("recoverDaily");
+const none = recoverDaily(1, 7, { window: [6, 22], profile: new Array(16).fill(1 / 16), floor: 0.2 });
+if (none.demand !== null) fail("recoverDaily floor");
+const csv = "date,product,sold,sold_out_hour\n2024-01-01,bread,5,\n2024-01-03,bread,6,14\n";
+const up = parseCsv(csv, { window: [6, 22], profile: new Array(16).fill(1 / 16), floor: 0.2 });
+if (up.dates.length !== 3 || up.series[0].sold[1] !== 0 || rel(up.series[0].demand[2], 12) > 1e-9)
+  fail("parseCsv");
+
+console.log(JSON.stringify({ rows: expect.rows.length, worstFeature, orderMatch: share,
+  uzUnsold: bt.totals.uz.unsold, ruleUnsold: bt.totals.rule.unsold, k: bt.k }));

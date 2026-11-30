@@ -1,7 +1,7 @@
 PY ?= python
 DATA ?= ../data
 
-.PHONY: setup test lint data gate eval holdout new-store
+.PHONY: setup test lint data gate eval holdout new-store web serve
 
 setup:
 	$(PY) -m pip install -e ".[dev]"
@@ -30,3 +30,10 @@ holdout:
 new-store:
 	$(PY) -m uz.gate --train $(DATA)/train.parquet $(DATA)/eval.parquet --test-days 7 \
 		--fit-series 50000 --holdout-stores 0.2 --portable --out results/new_store.json
+
+web:
+	$(PY) -m uz.export --data $(DATA)/train.parquet $(DATA)/eval.parquet --out docs/data
+	$(PY) -m uz.summary
+
+serve:
+	$(PY) -m http.server 8000 --directory docs

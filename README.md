@@ -45,6 +45,21 @@ Full outputs: [results/eval_official.json](results/eval_official.json) and
 [results/holdout14_full.json](results/holdout14_full.json). These are counterfactual
 numbers on real demand records, not a field trial; see the limits below.
 
+## Web app
+
+`docs/` is a static site with no server and no build step. It shows the order sheet for
+two stores the model never saw, replays their evaluation week against the 7-day rule at
+the same availability, plays back a sold-out day hour by hour, and runs the same model
+on a CSV you upload. The model is evaluated in the browser by `docs/uz.js`;
+`tests/test_web.py` runs that code under Node and checks it against Python.
+
+```bash
+make serve      # http://localhost:8000
+make web        # refit the id-free model and rewrite docs/data, about 20 minutes
+```
+
+To publish it, enable GitHub Pages for the `main` branch, `/docs` folder.
+
 ## How it is measured
 
 - Data: FreshRetailNet-50K (CC BY 4.0), 50,000 store-product series of perishables with

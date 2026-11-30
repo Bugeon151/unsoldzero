@@ -23,7 +23,7 @@ from uz.data import HOURLY, KEYS, load
 from uz.features import FEATURES, PORTABLE, RULE_COLUMNS, build
 from uz.model import QUANTILES, fit, predict
 from uz.policies import BASELINES, PRACTICE
-from uz.recovery import WINDOW, profiles, recover
+from uz.recovery import WINDOW, overall, profiles, recover
 
 TARGETS = (0.80, 0.85, 0.90, 0.95)
 GATE_TARGETS = (0.90, 0.95)
@@ -52,7 +52,7 @@ def censor_check(hs, out, prof_rows, clean_days: np.ndarray, donors: np.ndarray,
 
 
 def prepare(paths: list[str], test_days: int, seed: int, check_hash: bool):
-    """Load, recover demand, build features. Returns (features, cut day, info)."""
+    """Load and recover demand. Returns (daily frame with `demand` and `sid`, cut day, info)."""
     raw = load(*paths, hourly=True, check_hash=check_hash).with_columns(
         sid=pl.struct(KEYS).rle_id().cast(pl.Int64),
         day=pl.int_range(1, pl.len() + 1, dtype=pl.Int32).over(KEYS),
@@ -83,9 +83,15 @@ def prepare(paths: list[str], test_days: int, seed: int, check_hash: bool):
         "recovered_over_recorded": float(demand[ok].sum() / sold[ok].sum()),
         "censor_check": check,
         "scale_eps": eps,
+        "profile": overall(hs, out, fit_days).tolist(),
     }
     frame = raw.drop(*HOURLY, "day").with_columns(demand=pl.Series(demand).fill_nan(None))
-    return build(frame, eps), cut, info
+    return frame, cut, info
+
+
+def unseen_stores(df: pl.DataFrame, fraction: float, seed: int) -> pl.Series:
+    """The stores kept out of fitting, chosen reproducibly."""
+    return df["store_id"].unique().sort().sample(fraction=fraction, seed=seed)
 
 
 def run(
@@ -104,15 +110,15 @@ def run(
     `portable` drops the id features so the model can serve stores it has never seen."""
     t0 = time.time()
     paths = [train] if isinstance(train, str) else list(train)
-    feats, cut, info = prepare(paths, test_days, seed, check_hash)
+    frame, cut, info = prepare(paths, test_days, seed, check_hash)
+    feats = build(frame, info["scale_eps"])
     n = info["series"]
     pick = feats.select(KEYS).unique(maintain_order=True)
     pick = pick.sample(n=min(fit_series, pick.height), seed=seed)
     fit_df = feats.filter(pl.col("day") <= cut).join(pick, on=KEYS, how="semi")
     held = feats.filter(pl.col("day") > cut)
     if holdout_stores:
-        stores = feats["store_id"].unique().sort()
-        unseen = stores.sample(fraction=holdout_stores, seed=seed).implode()
+        unseen = unseen_stores(feats, holdout_stores, seed).implode()
         fit_df = fit_df.filter(~pl.col("store_id").is_in(unseen))
         held = held.filter(pl.col("store_id").is_in(unseen))
     features = PORTABLE if portable else FEATURES

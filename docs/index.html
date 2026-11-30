@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UnsoldZero: order what will sell tomorrow</title>
+<meta name="description" content="Order recommendations for fresh food, measured by how much less goes unsold at the same availability.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#top">UnsoldZero</a>
+  <nav aria-label="Sections">
+    <a href="#order">Order sheet</a>
+    <a href="#proof">Same shelves</a>
+    <a href="#hidden">Sold-out days</a>
+    <a href="#measured">Measured</a>
+    <a href="#yours">Your sales</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="lead">
+    <h1>Order what will sell tomorrow.</h1>
+    <p id="claim" class="claim">Loading the model and two real stores.</p>
+  </section>
+
+  <section id="order" class="sheet" aria-labelledby="order-h">
+    <div class="sheet-head">
+      <h2 id="order-h">Order sheet</h2>
+      <div class="controls">
+        <label>Store <select id="store"></select></label>
+        <label>Order for <select id="day"></select></label>
+        <fieldset id="levels"><legend>Share of demand to serve</legend></fieldset>
+      </div>
+    </div>
+    <div class="scroll">
+      <table id="sheet"><thead></thead><tbody></tbody><tfoot></tfoot></table>
+    </div>
+    <div class="sheet-foot">
+      <button id="more" type="button"></button>
+      <p id="sheet-note"></p>
+    </div>
+  </section>
+
+  <section id="proof" aria-labelledby="proof-h">
+    <h2 id="proof-h">Same shelves, less left over</h2>
+    <p class="say" id="proof-say"></p>
+    <div class="pick" role="group" aria-label="Days to replay" id="windows"></div>
+    <figure>
+      <div id="proof-chart"></div>
+      <figcaption>
+        <span class="key rule"></span>7-day average rule, scaled to the same availability
+        <span class="key uz"></span>UnsoldZero
+        <span class="unit">Unsold units per day. Units are normalised by the data provider.</span>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section id="hidden" aria-labelledby="hidden-h">
+    <h2 id="hidden-h">What a sold-out shelf hides</h2>
+    <p class="say">When a product runs out in the afternoon, the till stops counting but people
+      keep coming. A rule that orders from recorded sales learns the wrong number.
+      UnsoldZero estimates what the shelf would have sold from the hours it was in stock.</p>
+    <div class="replay-controls">
+      <label>Day <select id="replay-pick"></select></label>
+      <button id="play" type="button">Play the day</button>
+    </div>
+    <figure>
+      <div id="replay-chart"></div>
+      <figcaption id="replay-say"></figcaption>
+    </figure>
+  </section>
+
+  <section id="measured" aria-labelledby="measured-h">
+    <h2 id="measured-h">Measured on 50,000 product histories from 898 stores</h2>
+    <p class="say">Every policy picks each day's order from earlier days only. Policies are
+      compared by how much they leave unsold when they serve the same share of demand.</p>
+    <div class="scroll"><table id="evidence"></table></div>
+    <div id="notes" class="notes"></div>
+  </section>
+
+  <section id="yours" aria-labelledby="yours-h">
+    <h2 id="yours-h">Try it on your own sales</h2>
+    <p class="say">Upload a CSV with one row per product per day. Nothing leaves your
+      browser. You need at least 29 days.</p>
+    <pre class="format">date,product,sold,sold_out_hour,discount
+2026-11-02,sourdough,34,15,1.0
+2026-11-02,croissant,60,,0.8</pre>
+    <p class="hint"><code>sold_out_hour</code> is the hour the shelf ran empty, blank if it
+      did not. <code>discount</code> is the price factor, 0.8 for 20% off. Both are optional.</p>
+    <div class="upload">
+      <label class="file">Choose a CSV file<input id="file" type="file" accept=".csv,text/csv"></label>
+      <button id="sample" type="button">Download a sample file</button>
+    </div>
+    <p id="upload-msg" role="alert"></p>
+  </section>
+</main>
+
+<footer>
+  <p>Demo stores and all measurements use FreshRetailNet-50K by Dingdong-Inc, licensed
+    CC BY 4.0. The two demo stores were never shown to the model. Results are
+    counterfactual replays on recorded demand, not a field trial.</p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

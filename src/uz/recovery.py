@@ -20,6 +20,13 @@ def _sums(values: np.ndarray, codes: np.ndarray, n: int) -> np.ndarray:
     return np.stack([np.bincount(codes, values[:, h], n) for h in range(values.shape[1])], 1)
 
 
+def overall(hours_sale: np.ndarray, hours_out: np.ndarray, use: np.ndarray) -> np.ndarray:
+    """Intraday demand share over the window pooled across all series, shape (16,)."""
+    ok = use & ~hours_out[:, WINDOW].any(1)
+    tot = hours_sale[ok][:, WINDOW].sum(0, dtype=np.float64)
+    return tot / tot.sum()
+
+
 def profiles(
     hours_sale: np.ndarray,
     hours_out: np.ndarray,
