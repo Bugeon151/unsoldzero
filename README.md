@@ -23,6 +23,13 @@ The strongest baseline in both windows is a mean-plus-safety-stock rule fed with
 recovered demand the model uses. The 7-day average of recorded sales is the strongest of
 the three heuristics a store can run from its own sales sheet.
 
+Stores the model has never seen. 179 of the 898 stores were kept out of fitting entirely
+and the model was given no store, product or category ids, only each product's own recent
+history, promotion and calendar. On those stores, over the official evaluation days
+(68,266 store-product-days): 29.0% (27.9-30.2) / 30.2% (28.9-31.4) less unsold than the
+strongest baseline at 90% / 95% fill, and 37.2% / 42.0% less than the 7-day average.
+Output: [results/new_store.json](results/new_store.json).
+
 Shelf life. The dataset has no shelf life per product, so the same orders were replayed as
 order-up-to levels with stock lasting 1, 2 or 3 days (oldest sold first, leftovers at the
 end of the window counted as unsold). Reduction against the strongest baseline at
@@ -77,6 +84,7 @@ make test       # unit tests on synthetic data
 make data       # download the dataset and check hashes
 make eval       # official evaluation split -> results/eval_official.json
 make holdout    # last 14 days of the training split -> results/holdout14_full.json
+make new-store  # 20% of stores unseen, id-free model -> results/new_store.json
 ```
 
 Each full run takes roughly 25 to 40 minutes on two CPU cores and needs about 6 GB of RAM.
