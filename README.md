@@ -9,20 +9,34 @@ stockout hid part of it, and is judged against the rules stores already use.
 
 Built for Arbiter Hacks V1, Theme Track: Rethinking Waste.
 
-## Result so far
+## Results
 
-Held-out days: the last 14 days of the training split (12-25 June 2024), 666,888
-store-product-days. The model was fitted on 15,000 of the 50,000 series.
+Unsold volume removed at the same fill rate (share of demand served), with 95% bootstrap
+intervals over series. The model is fitted on all 50,000 series before each window.
 
-Unsold volume removed at the same fill rate, with 95% bootstrap intervals over series:
+| held-out window | store-product-days scored | vs strongest baseline, 90% / 95% fill | vs 7-day average of recorded sales, 90% / 95% fill |
+|---|---|---|---|
+| Official evaluation split, 26 Jun - 2 Jul 2024 | 331,843 | 29.9% (29.4-30.4) / 30.8% (30.2-31.3) | 38.1% (37.5-38.9) / 42.5% (41.9-43.2) |
+| Last 14 days of the training split, 12-25 Jun 2024 | 666,888 | 26.6% (26.2-27.1) / 25.6% (25.1-26.2) | 35.8% (35.2-36.3) / 39.3% (38.6-40.0) |
 
-| compared with | 90% fill | 95% fill |
+The strongest baseline in both windows is a mean-plus-safety-stock rule fed with the same
+recovered demand the model uses. The 7-day average of recorded sales is the strongest of
+the three heuristics a store can run from its own sales sheet.
+
+Shelf life. The dataset has no shelf life per product, so the same orders were replayed as
+order-up-to levels with stock lasting 1, 2 or 3 days (oldest sold first, leftovers at the
+end of the window counted as unsold). Reduction against the strongest baseline at
+90% / 95% fill:
+
+| shelf life | official split (38,988 series) | 14-day window (33,358 series) |
 |---|---|---|
-| 7-day average of recorded sales (strongest store heuristic) | 34.5% (34.0 to 35.0) | 36.6% (35.9 to 37.2) |
-| mean + safety stock on recovered demand (strongest baseline overall) | 25.2% (24.8 to 25.7) | 22.3% (21.7 to 22.9) |
+| 1 day | 29.9% / 31.4% | 25.4% / 27.7% |
+| 2 days | 36.6% / 40.6% | 35.5% / 34.2% |
+| 3 days | 35.9% / 41.6% | 42.0% / 42.7% |
 
-Full output: [results/gate.json](results/gate.json). These are counterfactual numbers on
-real demand records, not a field trial; see the limits below.
+Full outputs: [results/eval_official.json](results/eval_official.json) and
+[results/holdout14_full.json](results/holdout14_full.json). These are counterfactual
+numbers on real demand records, not a field trial; see the limits below.
 
 ## How it is measured
 
@@ -31,9 +45,10 @@ real demand records, not a field trial; see the limits below.
 - Demand recovery: 44% of store-product-days have a stockout, so recorded sales
   understate demand. Each series gets an intraday demand profile from its stockout-free
   days in the fitting period; on a stockout day, sales made while in stock are divided by
-  the share of the profile those hours cover. Check: hiding hours of 395,394 held-out
-  stockout-free days with real stockout patterns, recorded sales fall 29.9% short of the
-  truth and recovered demand 0.1% short.
+  the share of the profile those hours cover. Check: hiding hours of held-out
+  stockout-free days with real stockout patterns, recorded sales fall 29% to 30% short of
+  the truth; recovered demand is within 1% (+0.8% on the official split, -0.1% on the
+  14-day window).
 - Decision: every day, each policy picks an order using only information from earlier
   days plus that day's planned promotion and calendar.
 - Outcome: `unsold = max(order - demand, 0)`, `lost = max(demand - order, 0)`.
@@ -49,9 +64,10 @@ real demand records, not a field trial; see the limits below.
 - Unsold volume is counted under a one-day shelf life because the dataset has no shelf
   life per product.
 - Sales are normalised by an undisclosed constant, so results are ratios, not kilograms.
-- One retailer, one country, 14 held-out days.
-- `results/gate_observed_only.json` is an earlier run scored only on stockout-free days.
-  That choice conditions on the outcome and is kept for the record, not as a result.
+- One retailer, one country, two held-out windows of 7 and 14 days.
+- `results/gate.json` is the first pass on the 14-day window with the model fitted on
+  15,000 series. `results/gate_observed_only.json` is an earlier run scored only on
+  stockout-free days; that choice conditions on the outcome. Both are kept for the record.
 
 ## Run
 
@@ -59,8 +75,11 @@ real demand records, not a field trial; see the limits below.
 make setup      # install
 make test       # unit tests on synthetic data
 make data       # download the dataset and check hashes
-make gate       # run the experiment, write results/gate.json
+make eval       # official evaluation split -> results/eval_official.json
+make holdout    # last 14 days of the training split -> results/holdout14_full.json
 ```
+
+Each full run takes roughly 25 to 40 minutes on two CPU cores and needs about 6 GB of RAM.
 
 ## License
 
