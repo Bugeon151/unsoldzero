@@ -8,6 +8,7 @@ from pathlib import Path
 
 RUNS = {"official": "eval_official", "holdout": "holdout14_full", "new_store": "new_store"}
 BLIND = "ablation_blind"  # the official run again, with stock status taken from the model
+PILOT = "pilot"  # simulated power of a field pilot, from uz.pilot
 FILLS = (0.9, 0.95)
 
 
@@ -87,6 +88,23 @@ def build(results: str) -> dict:
     for key, name in RUNS.items():
         out[key] = one(read(name))
     out["ablation"] = ablation(read(RUNS["official"]), read(BLIND))
+    if (Path(results) / f"{PILOT}.json").exists():
+        out["pilot"] = pilot(read(PILOT))
+    return out
+
+
+def pilot(sim: dict) -> dict:
+    """Stores needed for 80% power against each comparator, with the effect a pilot of that
+    size would typically measure."""
+    out = {"fill": sim["matched"]["fill"]}
+    for c, v in sim["by_comparator"].items():
+        n = v["stores_for_80_power"]
+        row = next((r for r in v["rows"] if r["stores"] == n), None)
+        out[c] = {
+            "stores": n,
+            "power": row["power"] if row else None,
+            "median_reduction": row["median_reduction"] if row else None,
+        }
     return out
 
 

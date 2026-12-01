@@ -46,12 +46,13 @@
       <p id="cost-say">An extra unit is worth ordering while the chance of selling it is above
         (price - cost) / (price - value if unsold).</p>
     </details>
-    <div class="scroll">
+    <div class="scroll" tabindex="0" role="region" aria-label="Order sheet table">
       <table id="sheet"><thead></thead><tbody></tbody><tfoot></tfoot></table>
     </div>
     <div class="sheet-foot">
       <button id="more" type="button"></button>
       <button id="save" type="button">Download this order sheet</button>
+      <a class="report" href="https://github.com/Bugeon151/unsoldzero/issues/new?title=Order%20looks%20wrong&body=Store%20or%20upload%3A%0AOrder%20date%3A%0AProduct%3A%0AOrder%20shown%3A%0AWhat%20you%20expected%2C%20and%20why%3A%0A%0A%28Please%20do%20not%20paste%20sales%20data%20you%20do%20not%20want%20to%20make%20public.%29" target="_blank" rel="noopener">Report an order that looks wrong</a>
       <p id="sheet-note"></p>
     </div>
   </section>
@@ -91,7 +92,7 @@
     <h2 id="measured-h">Measured on 50,000 product histories from 898 stores</h2>
     <p class="say">Every policy picks each day's order from earlier days only. Policies are
       compared by how much they leave unsold when they serve the same share of demand.</p>
-    <div class="scroll"><table id="evidence"></table></div>
+    <div class="scroll" tabindex="0" role="region" aria-label="Results table"><table id="evidence"></table></div>
     <div id="notes" class="notes"></div>
   </section>
 
@@ -99,7 +100,7 @@
     <h2 id="yours-h">Try it on your own sales</h2>
     <p class="say">Upload a CSV with one row per product per day. Nothing leaves your
       browser. You need at least 29 days.</p>
-    <pre class="format">date,product,sold,sold_out_hour,discount
+    <pre class="format" tabindex="0" aria-label="Example CSV">date,product,sold,sold_out_hour,discount
 2026-11-02,sourdough,34,15,1.0
 2026-11-02,croissant,60,,0.8</pre>
     <p class="hint"><code>sold_out_hour</code> is the hour the shelf ran empty, blank if it

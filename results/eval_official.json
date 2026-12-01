@@ -1509,6 +1509,14 @@
    }
   }
  },
+ "series_week": {
+  "quantile": 0.7,
+  "fill": 0.8880957368851429,
+  "params": {
+   "ma7": 1.4861762615409688,
+   "ma7_safety_recovered": 0.5312002204660131
+  }
+ },
  "shelf_life": {
   "series": 38988,
   "by_days": {
@@ -3731,5 +3739,5 @@
    0.975
   ]
  },
- "seconds": 3870.6
+ "seconds": 1767.9
 }

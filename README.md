@@ -9,7 +9,11 @@ stockout hid part of it, and is judged against the rules stores already use.
 
 Built for Arbiter Hacks V1, Theme Track: Rethinking Waste.
 
-Live page: https://bugeon151.github.io/unsoldzero/
+- Live page: https://bugeon151.github.io/unsoldzero/
+- Demo video (2:43): https://youtu.be/di5Cv2seHRc
+- Devpost: https://devpost.com/software/unsoldzero
+- Every number quoted in this README, JUDGES.md and SUBMISSION.md is checked against the
+  result files by `tests/test_docs.py`; the test fails if one drifts.
 
 ## Results
 
@@ -95,15 +99,14 @@ To publish it, enable GitHub Pages for the `main` branch, `/docs` folder.
 
 - Data: FreshRetailNet-50K (CC BY 4.0), 50,000 store-product series of perishables with
   hourly sales and hourly stock status. See [DATA_CARD.md](DATA_CARD.md).
-- Demand recovery: 44% of store-product-days have a stockout, so recorded sales
-  understate demand. Each series gets an intraday demand profile from its stockout-free
-  days in the fitting period; on a stockout day, sales made while in stock are divided by
-  the share of the profile those hours cover. Check: hiding hours of held-out
-  stockout-free days with real stockout patterns, recorded sales fall 29% to 30% short of
-  the truth; recovered demand is within 1% (+0.8% on the official split, -0.1% on the
-  14-day window).
-- Decision: every day, each policy picks an order using only information from earlier
-  days plus that day's planned promotion and calendar.
+- Demand recovery: 44% of store-product-days have a stockout, so recorded sales understate
+  demand. Each series gets an intraday demand profile from its stockout-free days in the
+  fitting period; on a stockout day, sales made while in stock are divided by the share of
+  the profile those hours cover. Check: hiding hours of held-out stockout-free days with
+  real stockout patterns, recorded sales fall 29% to 30% short of the truth; recovered
+  demand is within 1% (+0.8% on the official split, -0.1% on the 14-day window).
+- Decision: every day, each policy picks an order using only information from earlier days
+  plus that day's planned promotion and calendar.
 - Outcome: `unsold = max(order - demand, 0)`, `lost = max(demand - order, 0)`.
 - Comparison: each policy is swept along one parameter to trace fill rate against unsold
   volume. Policies are compared by unsold volume at the same fill rate.
@@ -111,6 +114,10 @@ To publish it, enable GitHub Pages for the `main` branch, `/docs` folder.
   mean-plus-safety-stock rule, and two promotion-aware rules (the average of the last 28
   days priced like the order day, alone and with safety stock). Each of the six runs on
   recorded sales and again on recovered demand: twelve baselines.
+- Pilot: a field pilot that splits each store's fresh products into two random halves
+  needs 8 stores for one week to confirm the gain over the 7-day rule with 80% power, and
+  12 stores against the strongest rule, simulated on the official week's records. Design,
+  decision rule and log template: [PILOT.md](PILOT.md).
 
 ## Limits
 

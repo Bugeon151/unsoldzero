@@ -11,17 +11,20 @@ availability, measured on 331,843 real store-product-days from 898 stores. No sy
 
 ## Theme Track paragraph: the waste problem and how success is measured
 
-The waste I targeted is fresh food that a store orders but does not sell. The world
-wasted 1.05 billion tonnes of food in 2022, 131 million tonnes of it in retail (UNEP Food
-Waste Index 2024), and preventing waste ranks above every way of treating it (EPA Wasted
-Food Scale). Stores over-order because they plan from recorded sales, and sales are wrong
-on exactly the days that matter: in the data I used, 44% of store-product-days had a
+The waste I targeted is fresh food that a store orders but does not sell. The world wasted
+1.05 billion tonnes of food in 2022, 131 million tonnes of it in retail (UNEP Food Waste
+Index 2024), and preventing waste ranks above every way of treating it (EPA Wasted Food
+Scale). Stores over-order because they plan from recorded sales, and sales are wrong on
+exactly the days that matter: in the data I used, 44% of store-product-days had a
 stockout, so the till stopped counting while people kept coming. I measure success by one
 number: units left unsold while serving the same share of demand. On the dataset's
 official evaluation week UnsoldZero left 29.9% less unsold than the strongest of twelve
 baselines at 90% of demand served and 30.8% less at 95%; on 179 stores it had never seen,
-29.0% and 30.2%. In a store, the same measure applies: count what is discarded per
-product each week before and after, at equal on-shelf availability.
+29.0% and 30.2%. In a store, the same measure applies: units discarded per unit sold, at
+equal on-shelf availability. A field pilot that splits each store's fresh products into
+two random halves needs 8 stores for one week to confirm the gain over the 7-day rule with
+80% power, and 12 stores against the strongest rule, simulated on the same records
+(PILOT.md in the repository).
 
 ## What it does
 
@@ -89,5 +92,4 @@ python, lightgbm, polars, numpy, pyarrow, javascript, html, css, node, pytest, g
 
 - Code: https://github.com/Bugeon151/unsoldzero
 - Live page: https://bugeon151.github.io/unsoldzero/
-- Video: to be added after upload. The narration is synthetic speech (Piper, LibriTTS
-  voice, CC BY 4.0).
+- Video: https://youtu.be/di5Cv2seHRc (narration is synthetic speech: Piper, LibriTTS voice, CC BY 4.0).

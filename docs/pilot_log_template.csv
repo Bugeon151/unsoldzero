@@ -1,0 +1,3 @@
+date,store,product,half,ordered,sold,sold_out_hour,left_at_close,discarded_units,discarded_kg,notes
+2027-01-11,store-1,sourdough,unsoldzero,34,31,,3,3,1.2,
+2027-01-11,store-1,croissant,current,60,60,15,0,0,0,

@@ -19,6 +19,7 @@ import numpy as np
 import polars as pl
 
 from uz import backtest as bt
+from uz import pilot
 from uz.data import HOURLY, KEYS, load
 from uz.features import FEATURES, PORTABLE, RULE_COLUMNS, STOCK_FEATURES, build
 from uz.model import QUANTILES, fit, predict
@@ -107,11 +108,14 @@ def run(
     holdout_stores: float = 0.0,
     portable: bool = False,
     blind: bool = False,
+    series_out: str | None = None,
 ) -> dict:
     """`holdout_stores` keeps that share of stores out of fitting and scores only them;
     `portable` drops the id features so the model can serve stores it has never seen;
     `blind` is the ablation: the same model with stock status taken away (fitted on
-    recorded sales, no stockout features), scored on the same days against the same demand."""
+    recorded sales, no stockout features), scored on the same days against the same demand.
+    `series_out` also writes per-series sums with every policy at one matched fill rate, for
+    the pilot simulation in `uz.pilot`."""
     t0 = time.time()
     paths = [train] if isinstance(train, str) else list(train)
     frame, cut, info = prepare(paths, test_days, seed, check_hash)
@@ -146,6 +150,15 @@ def run(
         "fit_rows": fit_df.filter(pl.col("demand").is_not_null()).height,
     }
     del fit_df
+    series_meta = None
+    if series_out:
+        if blind:
+            raise ValueError("series_out compares against recovered-demand rules; not with blind")
+        sums, series_meta = pilot.series_week(
+            test.select(KEYS), d, model_orders, quantiles, cols, rules
+        )
+        Path(series_out).parent.mkdir(parents=True, exist_ok=True)
+        sums.write_parquet(series_out)
 
     def orders(k: str):
         """One order vector per swept parameter. Rule orders are recomputed on each pass:
@@ -247,6 +260,7 @@ def run(
             **fit_info,
         },
         "groups": groups,
+        **({"series_week": series_meta} if series_meta else {}),
         "shelf_life": shelf,
         "frontiers": {
             k: {
@@ -340,11 +354,13 @@ def main() -> None:
     ap.add_argument("--holdout-stores", type=float, default=0.0)
     ap.add_argument("--portable", action="store_true")
     ap.add_argument("--blind", action="store_true", help="ablation without stock status")
+    ap.add_argument("--series-out", help="also write per-series sums for uz.pilot")
     ap.add_argument("--no-hash", action="store_true")
     a = ap.parse_args()
     res = run(
         a.train, a.fit_series, a.test_days, a.rounds, a.seed, not a.no_hash,
         threads=a.threads, holdout_stores=a.holdout_stores, portable=a.portable, blind=a.blind,
+        series_out=a.series_out,
     )  # fmt: skip
     res = clean(res)
     out = Path(a.out)

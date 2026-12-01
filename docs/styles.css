@@ -94,6 +94,9 @@ td small { color: var(--soft); font-weight: 400; }
 
 .sheet-foot { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: center; margin-top: 1rem; }
 .sheet-foot p { margin: 0; color: var(--soft); max-width: 44rem; font-size: .95rem; }
+.report { font-size: .95rem; }
+.report, #notes a { color: var(--green); text-underline-offset: 3px; }
+.report:hover, #notes a:hover { color: var(--ink); }
 
 /* the markdown sticker: the page's single loud element */
 .sticker {

@@ -183,5 +183,18 @@
    0.17778236538939074
   ],
   "blind_top_fill": 0.9659600031304247
+ },
+ "pilot": {
+  "fill": 0.8880957368851429,
+  "ma7": {
+   "stores": 8,
+   "power": 0.845,
+   "median_reduction": 0.3298904103114862
+  },
+  "ma7_safety_recovered": {
+   "stores": 12,
+   "power": 0.847,
+   "median_reduction": 0.28544131264729306
+  }
  }
 }

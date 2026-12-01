@@ -1,7 +1,7 @@
 PY ?= python
 DATA ?= ../data
 
-.PHONY: setup test lint data gate eval holdout new-store ablation web serve
+.PHONY: setup test lint data gate eval holdout new-store ablation pilot web serve a11y
 
 setup:
 	$(PY) -m pip install -e ".[dev]"
@@ -36,9 +36,20 @@ ablation:
 	$(PY) -m uz.gate --train $(DATA)/train.parquet $(DATA)/eval.parquet --test-days 7 \
 		--fit-series 50000 --blind --out results/ablation_blind.json
 
+# official split again, keeping per-series sums, then the pilot power simulation
+pilot:
+	$(PY) -m uz.gate --train $(DATA)/train.parquet $(DATA)/eval.parquet --test-days 7 \
+		--fit-series 50000 --series-out results/series_week.parquet --out results/eval_official.json
+	$(PY) -m uz.pilot
+
 web:
 	$(PY) -m uz.export --data $(DATA)/train.parquet $(DATA)/eval.parquet --out docs/data
 	$(PY) -m uz.summary
 
 serve:
 	$(PY) -m http.server 8000 --directory docs
+
+# automated accessibility audit (needs Playwright and Chrome)
+a11y:
+	npm install --prefix /tmp/axe axe-core@4 >/dev/null
+	$(PY) scripts/a11y.py /tmp/axe/node_modules/axe-core/axe.min.js

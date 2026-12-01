@@ -2,6 +2,8 @@
 
 Theme Track, Rethinking Waste. The waste: fresh food a store orders and never sells.
 
+Demo video (2:43): https://youtu.be/di5Cv2seHRc
+
 ## Where to look
 
 1. The page: https://bugeon151.github.io/unsoldzero/ (or `make serve`). The order sheet
@@ -36,11 +38,14 @@ values, and a test fails if a number in these documents drifts from the result f
 
 **Feasibility (20%).** No hardware and no integration: a CSV of daily sales is enough. The
 model uses no store or product ids, and on 179 stores it had never seen it kept the same
-gain (29.0% and 30.2%). It runs in the browser, so sales data never leaves the
-store. A store can pick the share of demand to serve directly, or enter price, cost and
-salvage value and let the newsvendor ratio pick it, then download the order sheet.
-The approach has field evidence: a Pacific Coast Food Waste Commitment case study of AI
-ordering in 1,300 grocery stores reported 14.8% less food waste per store.
+gain (29.0% and 30.2%). It runs in the browser, so sales data never leaves the store. A
+store can pick the share of demand to serve directly, or enter price, cost and salvage
+value and let the newsvendor ratio pick it, then download the order sheet. How a store
+would confirm it: a field pilot that splits each store's fresh products into two random
+halves needs 8 stores for one week to confirm the gain over the 7-day rule with 80% power,
+and 12 stores against the strongest rule ([PILOT.md](PILOT.md)). The approach has field
+evidence: a Pacific Coast Food Waste Commitment case study of AI ordering in 1,300 grocery
+stores reported 14.8% less food waste per store.
 
 **Presentation (20%).** One page, real data, every number traceable to a result file.
 

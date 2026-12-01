@@ -11,8 +11,12 @@ from uz.policies import BASELINES, PRACTICE, RECORDED
 
 
 @pytest.fixture(scope="module")
-def res(path):
-    out = gate.run(path, fit_series=250, test_days=14, rounds=80, boot=50, threads=2)
+def res(path, tmp_path_factory):
+    series = tmp_path_factory.mktemp("pilot") / "series.parquet"
+    out = gate.run(
+        path, fit_series=250, test_days=14, rounds=80, boot=50, threads=2, series_out=str(series)
+    )
+    out["series_path"] = str(series)
     return gate.clean(out)
 
 
@@ -111,3 +115,50 @@ def test_stockout_blind_twin_scores_the_same_days_and_loses(path, res):
 
     # 40% of synthetic days lose their afternoon sales, which the blind twin cannot see
     assert unsold(res, 0.9) < unsold(out, 0.9)
+
+
+def test_series_week_matches_every_policy_to_one_fill(res):
+    import polars as pl
+
+    from uz import pilot
+
+    s = pl.read_parquet(res["series_path"])
+    meta = res["series_week"]
+    assert s.select(["store_id", "product_id"]).is_unique().all()
+    assert s.height == len(set(zip(s["store_id"], s["product_id"], strict=True)))
+
+    def fill_of(lost: str) -> float:
+        return 1 - s[lost].sum() / s["demand"].sum()
+
+    assert fill_of("uz_lost") == pytest.approx(meta["fill"], abs=1e-9)
+    for c in pilot.COMPARATORS:
+        assert fill_of(f"{c}_lost") == pytest.approx(meta["fill"], abs=1e-6), c
+    # at equal fill the model leaves less unsold than the store rule on this synthetic data
+    assert s["uz_unsold"].sum() < s["ma7_unsold"].sum()
+
+
+def test_pilot_power_grows_with_stores_and_sees_the_effect(res):
+    import polars as pl
+
+    from uz import pilot
+
+    s = pl.read_parquet(res["series_path"])
+    sim = pilot.simulate(s, "ma7", stores=(2, 4, 8), reps=300, seed=1)
+    power = [r["power"] for r in sim["rows"]]
+    assert sim["pool_stores"] == 8 and [r["stores"] for r in sim["rows"]] == [2, 4, 8]
+    assert power[-1] >= power[0] and power[-1] > 0.5
+    assert all(r["median_reduction"] > 0 for r in sim["rows"])
+    assert pilot.needed(sim["rows"], 0.0) == 2 and pilot.needed(sim["rows"], 1.01) is None
+
+
+def test_match_refuses_an_unreachable_fill():
+    import numpy as np
+
+    from uz import pilot
+
+    d = np.array([1.0, 2.0, 3.0])
+    rule = lambda cols, k: k * cols["x"]  # noqa: E731
+    with pytest.raises(ValueError):
+        pilot.match(rule, {"x": d}, d, 0.999999, np.array([0.1, 0.5]))
+    p, q = pilot.match(rule, {"x": d}, d, 0.9, np.array([0.1, 3.0]))
+    assert pilot.fill(q, d) == pytest.approx(0.9, abs=1e-9) and 0.1 < p < 3.0

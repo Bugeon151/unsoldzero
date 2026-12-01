@@ -91,3 +91,16 @@ def test_video_script_matches_what_the_film_script_generates():
     text = (ROOT / "video" / "script.md").read_text()
     for name, line in json.loads(filmed.read_text()).items():
         assert f"| {name} | {line} |" in text, name
+
+
+@pytest.mark.skipif("pilot" not in S, reason="no pilot simulation in results/")
+def test_pilot_numbers_match_the_simulation():
+    p = S["pilot"]
+    n1, n2 = p["ma7"]["stores"], p["ma7_safety_recovered"]["stores"]
+    pilot = (ROOT / "PILOT.md").read_text()
+    assert f"**{n1} stores**" in pilot and f"**{n2} stores**" in pilot
+    assert f"{100 * p['fill']:.1f}%" in pilot
+    for doc in ("README.md", "JUDGES.md", "SUBMISSION.md"):
+        text = " ".join((ROOT / doc).read_text().split())
+        assert f"needs {n1} stores for one week" in text, doc
+        assert f"and {n2} stores against the strongest rule" in text, doc
