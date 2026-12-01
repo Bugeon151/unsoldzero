@@ -56,6 +56,21 @@ def test_values_match_manual(frame):
     assert close(row["mean7_r"], row["mean7"] / row["scale"])
 
 
+def test_promo_base_uses_days_like_the_order_day(frame):
+    one = frame.filter((pl.col("store_id") == 1) & (pl.col("product_id") == 7))
+    dem, disc = one["demand"].to_numpy(), one["discount"].to_numpy()
+    f = build(frame, EPS).filter((pl.col("store_id") == 1) & (pl.col("product_id") == 7))
+    checked = set()
+    for row in f.iter_rows(named=True):
+        i = row["day"] - 1
+        past, promo = dem[i - 28 : i], disc[i - 28 : i] < 0.999
+        like = promo if disc[i] < 0.999 else ~promo
+        want = past[like].mean() if like.any() else past.mean()
+        assert np.isclose(row["promo_base"], want, rtol=1e-6), row["day"]
+        checked.add(bool(disc[i] < 0.999))
+    assert checked == {True, False}
+
+
 def test_missing_demand_falls_back_to_recorded_sales(frame):
     at = (pl.col("store_id") == 0) & (pl.col("product_id") == 0)
     day33 = frame.filter(at)["dt"][32]

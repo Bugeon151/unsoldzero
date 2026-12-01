@@ -51,6 +51,7 @@
     </div>
     <div class="sheet-foot">
       <button id="more" type="button"></button>
+      <button id="save" type="button">Download this order sheet</button>
       <p id="sheet-note"></p>
     </div>
   </section>
@@ -62,8 +63,10 @@
     <figure>
       <div id="proof-chart"></div>
       <figcaption>
-        <span class="key rule"></span>7-day average rule, scaled to the same availability
+        <span class="key rule"></span>7-day average rule
+        <span class="key promo"></span>promotion-aware rule
         <span class="key uz"></span>UnsoldZero
+        <span class="unit">Both rules are scaled so that all three serve the same share of demand.</span>
         <span class="unit">Unsold units per day. Units are normalised by the data provider.</span>
       </figcaption>
     </figure>
@@ -100,7 +103,9 @@
 2026-11-02,sourdough,34,15,1.0
 2026-11-02,croissant,60,,0.8</pre>
     <p class="hint"><code>sold_out_hour</code> is the hour the shelf ran empty, blank if it
-      did not. <code>discount</code> is the price factor, 0.8 for 20% off. Both are optional.</p>
+      did not. <code>discount</code> is the price factor, 0.8 for 20% off. Both are optional.
+      Spreadsheet exports work as they are: comma, semicolon or tab separated. Rows for the
+      same product and day are added up.</p>
     <div class="upload">
       <label class="file">Choose a CSV file<input id="file" type="file" accept=".csv,text/csv"></label>
       <button id="sample" type="button">Try a sample file</button>

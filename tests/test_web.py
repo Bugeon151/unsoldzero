@@ -47,7 +47,8 @@ def expected(model: dict, store: dict, level: int, start: int, stop: int) -> dic
     order = {s["product"]: i for i, s in enumerate(store["series"])}
     rows = [
         {"series": order[r["product_id"]], "t": r["t"], "scale": r["scale"],
-         "x": [float(v) for v in np.asarray(xr, dtype=np.float32)], "level": level, "order": r["q"]}
+         "x": [float(v) for v in np.asarray(xr, dtype=np.float32)], "level": level, "order": r["q"],
+         "promo": r["r_promo_base"]}
         for r, xr in zip(f.iter_rows(named=True), x, strict=True)
     ][::7]  # fmt: skip
     w = f.filter(pl.col("t").is_between(start, stop - 1))

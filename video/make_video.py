@@ -29,7 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "video" / "out"
 W, H, SCALE, FPS = 1280, 720, 1.5, 30
 CHROME = "/usr/bin/google-chrome"
-SPEAKER = int(os.environ.get("UZ_SPEAKER", "10"))
+SPEAKER = int(os.environ.get("UZ_SPEAKER", "444"))
+PACE = float(os.environ.get("UZ_PACE", "0.85"))  # Piper length scale: below 1 speaks faster
+TAKES = int(os.environ.get("UZ_TAKES", "1"))  # with pocketsphinx: keep the clearest of N takes
 LEAD, TAIL = 0.4, 0.5  # silence before and after each scene's speech
 
 FILM_CSS = """
@@ -159,7 +161,9 @@ def probe(page: Page, url: str, res: dict) -> dict:
     v |= {
         "stockouts": f"{100 * off['stockout_day_share']:.0f}%",
         "rows": f"{off['rows']:,}",
+        "thousands": str(off["rows"] // 1000),
         "official": f"{100 * off['vs_strongest'][0]:.1f}%",
+        "observed": f"{100 * off['observed']['vs_strongest'][0]:.1f}%",
         "stores": str(new["stores"]),
         "unseen": f"{100 * new['vs_strongest'][0]:.1f}%",
     }
@@ -185,13 +189,15 @@ def narration(v: dict) -> dict[str, str]:
         "Both columns are held to the same availability. "
         f"That day, the seven day rule left {v['rule_left']} units unsold. "
         f"UnsoldZero left {v['uz_left']}.",
-        "06-replay": "Replaying the store's evaluation week, both ways of ordering served "
-        f"{v['served']} of demand. UnsoldZero left {v['less']} unsold. "
+        "06-replay": "Replaying the store's evaluation week against two store rules, all three "
+        f"ways of ordering served {v['served']} of demand. "
+        f"UnsoldZero left {v['less']} unsold than the better rule. "
         f"Over the last 28 days, {v['less28']}.",
-        "07-measured": f"Across 898 stores and {v['rows']} store product days, UnsoldZero left "
-        f"{v['official']} less unsold than the strongest baseline. "
+        "07-measured": f"Across 898 stores and more than {v['thousands']} thousand store product "
+        f"days, UnsoldZero left {v['official']} less unsold than the strongest baseline. "
         f"On {v['stores']} stores it had never seen, with no store or product identifiers, "
-        f"{v['unseen']}. These are real store records, not synthetic data.",
+        f"{v['unseen']}. On days with no stockout, where nothing had to be estimated, "
+        f"{v['observed']}. These are real store records, not synthetic data.",
         "08-yours": "There is no hardware and no integration. "
         "A file of daily sales is enough, and it never leaves the browser.",
         "09-close": "These results replay real demand records with different orders. "
@@ -200,21 +206,84 @@ def narration(v: dict) -> dict[str, str]:
     }
 
 
+def spoken(text: str) -> str:
+    """Numbers written out in words, for the voice only; captions keep their digits."""
+    from num2words import num2words
+
+    def words(m: re.Match) -> str:
+        raw = m.group(0)
+        number = raw.rstrip("%").replace(",", "")
+        if number == "2022":
+            said = num2words(2022, to="year")
+        else:
+            said = num2words(float(number) if "." in number else int(number))
+        return said.replace(" and ", " ") + (" percent" if raw.endswith("%") else "")
+
+    return re.sub(r"\d[\d,]*(?:\.\d+)?%?", words, text)
+
+
+@functools.cache
+def recogniser():
+    from pocketsphinx import Decoder, get_model_path
+
+    model = Path(get_model_path()) / "en-us"
+    return Decoder(
+        hmm=str(model / "en-us"),
+        lm=str(model / "en-us.lm.bin"),
+        dict=str(model / "cmudict-en-us.dict"),
+        loglevel="FATAL",
+    )
+
+
+def word_errors(wav: Path, text: str) -> float:
+    """Share of the words an offline recogniser gets wrong for one take: lower is clearer.
+    The recogniser is weak, so only differences between takes of one line mean anything."""
+    pcm = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", str(wav), "-ar", "16000", "-ac", "1", "-f", "s16le", "-"],
+        capture_output=True, check=True,
+    ).stdout  # fmt: skip
+    dec = recogniser()
+    dec.start_utt()
+    dec.process_raw(pcm, full_utt=True)
+    dec.end_utt()
+    heard = dec.hyp().hypstr.lower().split() if dec.hyp() else []
+    said = re.sub(r"[^a-z' ]", " ", text.lower().replace("-", " ")).split()
+    row = list(range(len(heard) + 1))  # word-level edit distance, one row at a time
+    for i, w in enumerate(said, 1):
+        prev, row[0] = row[0], i
+        for j, h in enumerate(heard, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (w != h))
+    return row[-1] / len(said)
+
+
 def speak(lines: dict[str, str]) -> dict[str, tuple[Path, float]]:
-    """Synthesize each scene's line; empty when no voice is configured."""
+    """Synthesize each scene's line; empty when no voice is configured. Speech synthesis
+    varies from run to run, so with UZ_TAKES above 1 each line is spoken that many times
+    and the take the recogniser understands best is kept."""
     model = os.environ.get("UZ_VOICE")
     if not model or not Path(model).exists():
         return {}
     from piper import PiperVoice, SynthesisConfig
 
     voice = PiperVoice.load(model, config_path=model + ".json")
-    cfg = SynthesisConfig(speaker_id=SPEAKER) if voice.config.num_speakers > 1 else None
+    many = voice.config.num_speakers > 1
+    cfg = SynthesisConfig(speaker_id=SPEAKER if many else None, length_scale=PACE)
     out = {}
     (OUT / "audio").mkdir(parents=True, exist_ok=True)
     for name, text in lines.items():
-        path = OUT / "audio" / f"{name}.wav"
-        with wave.open(str(path), "wb") as w:
-            voice.synthesize_wav(text, w, syn_config=cfg)
+        path, say = OUT / "audio" / f"{name}.wav", spoken(text)
+        takes = []
+        for i in range(max(TAKES, 1)):
+            take = path.with_suffix(f".take{i}.wav")
+            with wave.open(str(take), "wb") as w:
+                voice.synthesize_wav(say, w, syn_config=cfg)
+            takes.append((word_errors(take, say) if TAKES > 1 else 0.0, i, take))
+        takes.sort()
+        takes[0][2].replace(path)
+        for _, _, spare in takes[1:]:
+            spare.unlink()
+        if TAKES > 1:
+            print(f"{name}: kept take {takes[0][1]}, word errors {[round(t[0], 2) for t in takes]}")
         with wave.open(str(path)) as r:
             out[name] = (path, r.getnframes() / r.getframerate())
     return out
@@ -306,22 +375,26 @@ def film(preview: bool) -> tuple[list[Path], dict[str, tuple[Path, float]], dict
 
         s = Scene("06-replay", page, preview)
         s.scroll("#proof", seconds=0.9)
-        s.caption(f"Over the evaluation week both served {v['served']} of demand. "
-                  f"UnsoldZero left {v['less']} unsold.")  # fmt: skip
+        s.caption(f"Over the evaluation week all three served {v['served']} of demand. "
+                  f"UnsoldZero left {v['less']} unsold than the better store rule.")  # fmt: skip
         s.hold(8)
         s.ring("#windows button:nth-of-type(2)")
         page.click("#windows button:nth-of-type(2)")
-        s.caption(f"Over the last 28 days: {v['less28']} unsold.")
+        s.caption(f"Over the last 28 days: {v['less28']} unsold than the better store rule.")
         s.hold(5)
         done(s)
 
         s = Scene("07-measured", page, preview)
         s.scroll("#measured", seconds=0.9)
         s.caption(f"Across 898 stores and {v['rows']} store-product-days: {v['official']} less unsold "
-                  "than the strongest baseline, serving 90% of demand.")  # fmt: skip
+                  "than the strongest of 12 baselines, serving 90% of demand.")  # fmt: skip
         s.hold(8)
         s.caption(f"On {v['stores']} stores the model never saw, with no store or product ids: "
-                  f"{v['unseen']}. Real store records, not synthetic data.")  # fmt: skip
+                  f"{v['unseen']} less unsold.")  # fmt: skip
+        s.hold(6)
+        s.scroll("#notes", offset=150, seconds=0.9)
+        s.caption(f"On days with no stockout, where nothing had to be estimated: {v['observed']} "
+                  "less unsold. Real store records, not synthetic data.")  # fmt: skip
         s.hold(7)
         done(s)
 
@@ -401,7 +474,7 @@ def main() -> None:
     for f in files:
         part = OUT / "audio" / f"{f.stem}.pad.wav"
         wav = voice[f.stem][0]
-        run("-i", str(wav), "-af", f"adelay={int(LEAD * 1000)}:all=1,apad", "-t", f"{seconds(f):.3f}",
+        run("-i", str(wav), "-af", f"volume=0.89,adelay={int(LEAD * 1000)}:all=1,apad", "-t", f"{seconds(f):.3f}",
             "-ar", "44100", "-ac", "2", str(part))  # fmt: skip
         parts.append(part)
     alist = OUT / "audio.txt"
@@ -409,6 +482,7 @@ def main() -> None:
     track = OUT / "audio" / "track.wav"
     run("-f", "concat", "-safe", "0", "-i", str(alist), "-c", "copy", str(track))
     run("-i", str(silent), "-i", str(track), "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+        "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "44100",
         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(tmp))  # fmt: skip
     tmp.rename(final)
     print(final)

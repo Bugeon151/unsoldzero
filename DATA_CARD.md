@@ -14,7 +14,7 @@
   - `eval.parquet` `1b118840664280c6b88bffc84c80ee1f54c05d911e354b7599e5da10995e960e`
 
 The data is not redistributed in this repository. `make data` downloads it and checks
-the hashes; `uz.data.load_daily` refuses a file named like an official split whose hash
+the hashes; `uz.data.load` refuses a file named like an official split whose hash
 differs.
 
 ## What this project uses

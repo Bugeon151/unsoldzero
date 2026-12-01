@@ -9,19 +9,43 @@ stockout hid part of it, and is judged against the rules stores already use.
 
 Built for Arbiter Hacks V1, Theme Track: Rethinking Waste.
 
+Live page: https://bugeon151.github.io/unsoldzero/
+
 ## Results
 
 Unsold volume removed at the same fill rate (share of demand served), with 95% bootstrap
 intervals over series. The model is fitted on all 50,000 series before each window.
 
-| held-out window | store-product-days scored | vs strongest baseline, 90% / 95% fill | vs 7-day average of recorded sales, 90% / 95% fill |
+| held-out window | store-product-days scored | vs strongest of 12 baselines, 90% / 95% fill | vs 7-day average of recorded sales, 90% / 95% fill |
 |---|---|---|---|
 | Official evaluation split, 26 Jun - 2 Jul 2024 | 331,843 | 29.9% (29.4-30.4) / 30.8% (30.2-31.3) | 38.1% (37.5-38.9) / 42.5% (41.9-43.2) |
 | Last 14 days of the training split, 12-25 Jun 2024 | 666,888 | 26.6% (26.2-27.1) / 25.6% (25.1-26.2) | 35.8% (35.2-36.3) / 39.3% (38.6-40.0) |
 
-The strongest baseline in both windows is a mean-plus-safety-stock rule fed with the same
-recovered demand the model uses. The 7-day average of recorded sales is the strongest of
-the three heuristics a store can run from its own sales sheet.
+The strongest baseline in all three settings is `ma7_safety_recovered`: a mean-plus-
+safety-stock rule fed with the same recovered demand the model uses. The 7-day average of
+recorded sales is the plainest rule a store can run from its own sales sheet, and the best
+of the four sheet rules in 5 of the 6 comparisons (three settings, two fill rates). At 95%
+fill in the 14-day window the promotion-aware average was stronger; the model left 38.4%
+less unsold than it.
+
+Promotion-aware baselines. The model is told the order day's planned discount, so four
+rules that are told it too are among the twelve: the average of the recent days priced
+like the order day, with and without safety stock, on recorded sales and on recovered
+demand. None of them was the strongest baseline in the three headline settings; in the
+shelf-life replays below one of them was the strongest in 1 of 12 cells. Against the best
+of the four, the model left 32.0% / 31.9% less unsold on the official split at 90% / 95%
+fill.
+
+Days where nothing is estimated. On the 206,562 store-product-days of the official split
+without a stockout, demand is fully recorded. There the model left 24.2% / 21.9% less
+unsold than the strongest baseline (`ma7_safety`). These days are a selected sample, the
+ones where demand stayed below stock, so this is a cross-check on the headline, not a
+replacement for it.
+
+What stock status adds. The official run was repeated with stock status taken away from
+the model: fitted on recorded sales, without the stockout features (`make ablation`). At
+90% / 95% fill the full model left 11.9% / 17.8% less unsold than this blind twin. Output:
+[results/ablation_blind.json](results/ablation_blind.json).
 
 Stores the model has never seen. 179 of the 898 stores were kept out of fitting entirely
 and the model was given no store, product or category ids, only each product's own recent
@@ -32,14 +56,14 @@ Output: [results/new_store.json](results/new_store.json).
 
 Shelf life. The dataset has no shelf life per product, so the same orders were replayed as
 order-up-to levels with stock lasting 1, 2 or 3 days (oldest sold first, leftovers at the
-end of the window counted as unsold). Reduction against the strongest baseline at
-90% / 95% fill:
+end of the window counted as unsold). Reduction against the strongest baseline at 90% /
+95% fill:
 
 | shelf life | official split (38,988 series) | 14-day window (33,358 series) |
 |---|---|---|
 | 1 day | 29.9% / 31.4% | 25.4% / 27.7% |
 | 2 days | 36.6% / 40.6% | 35.5% / 34.2% |
-| 3 days | 35.9% / 41.6% | 42.0% / 42.7% |
+| 3 days | 35.9% / 41.6% | 42.0% / 42.0% |
 
 Full outputs: [results/eval_official.json](results/eval_official.json) and
 [results/holdout14_full.json](results/holdout14_full.json). These are counterfactual
@@ -53,10 +77,12 @@ Judges: [JUDGES.md](JUDGES.md) is a two-minute guide. The Devpost text is in
 ![Order sheet for a store the model never saw](media/order-sheet.jpg)
 
 `docs/` is a static site with no server and no build step. It shows the order sheet for
-two stores the model never saw, replays their evaluation week against the 7-day rule at
-the same availability, plays back a sold-out day hour by hour, lets costs (price, cost, salvage value) set the
-share of demand to serve, and runs the same model on a CSV you upload. The model is evaluated in the browser by `docs/uz.js`;
-`tests/test_web.py` runs that code under Node and checks it against Python.
+two stores the model never saw, replays their evaluation week against the 7-day rule and a
+promotion-aware rule at the same availability, plays back a sold-out day hour by hour,
+lets costs (price, cost, salvage value) set the share of demand to serve, downloads the
+order sheet as a CSV, and runs the same model on a CSV you upload. The model is evaluated
+in the browser by `docs/uz.js`; `tests/test_web.py` runs that code under Node and checks
+it against Python.
 
 ```bash
 make serve      # http://localhost:8000
@@ -81,8 +107,10 @@ To publish it, enable GitHub Pages for the `main` branch, `/docs` folder.
 - Outcome: `unsold = max(order - demand, 0)`, `lost = max(demand - order, 0)`.
 - Comparison: each policy is swept along one parameter to trace fill rate against unsold
   volume. Policies are compared by unsold volume at the same fill rate.
-- Baselines: same weekday last week, 7-day average, four-week same-weekday average and a
-  mean-plus-safety-stock rule, each run on recorded sales and again on recovered demand.
+- Baselines: same weekday last week, 7-day average, four-week same-weekday average, a
+  mean-plus-safety-stock rule, and two promotion-aware rules (the average of the last 28
+  days priced like the order day, alone and with safety stock). Each of the six runs on
+  recorded sales and again on recovered demand: twelve baselines.
 
 ## Limits
 
@@ -95,6 +123,8 @@ To publish it, enable GitHub Pages for the `main` branch, `/docs` folder.
 - `results/gate.json` is the first pass on the 14-day window with the model fitted on
   15,000 series. `results/gate_observed_only.json` is an earlier run scored only on
   stockout-free days; that choice conditions on the outcome. Both are kept for the record.
+- Files ending in `_v1` are the three main runs before the promotion-aware baselines were
+  added. The model's own numbers in them are identical to the current files.
 
 ## Run
 
@@ -105,10 +135,12 @@ make data       # download the dataset and check hashes
 make eval       # official evaluation split -> results/eval_official.json
 make holdout    # last 14 days of the training split -> results/holdout14_full.json
 make new-store  # 20% of stores unseen, id-free model -> results/new_store.json
+make ablation   # official split, model without stock status -> results/ablation_blind.json
 ```
 
-Each full run takes roughly 25 to 40 minutes on two CPU cores and needs about 6 GB of RAM.
+Each full run takes 20 minutes to about an hour on two CPU cores and needs about 5 GB of RAM.
 
 ## License
 
-Apache-2.0. Dataset: CC BY 4.0, Dingdong-Inc.
+Apache-2.0. Dataset: FreshRetailNet-50K, CC BY 4.0, Dingdong-Inc. Video narration: Piper with
+the LibriTTS voice, CC BY 4.0.

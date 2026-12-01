@@ -3,9 +3,11 @@ import json
 import numpy as np
 import pytest
 
+from uz import backtest as bt
 from uz import gate
+from uz.features import STOCK_FEATURES
 from uz.model import QUANTILES
-from uz.policies import BASELINES, PRACTICE
+from uz.policies import BASELINES, PRACTICE, RECORDED
 
 
 @pytest.fixture(scope="module")
@@ -41,7 +43,8 @@ def test_model_beats_promo_blind_rules_on_synthetic(res):
     assert set(compare) == set(BASELINES)
     for name in compare:
         row = next(r for r in compare[name] if r["fill"] == 0.9)
-        assert row["reduction"] > 0.1, name
+        # rules that see the promotion are a fair fight; the blind ones must lose clearly
+        assert row["reduction"] > (-0.2 if name.startswith("promo") else 0.1), name
         assert row["ci95"][0] <= row["reduction"] <= row["ci95"][1]
     assert res["wape"]["unsoldzero_q50"] < min(res["wape"][b] for b in PRACTICE)
 
@@ -86,3 +89,25 @@ def test_unseen_stores_with_portable_model(path):
     assert not set(out["config"]["features"]) & {"store_id", "product_id", "city_id"}
     row = next(r for r in out["groups"]["all"]["compare"]["ma7"] if r["fill"] == 0.9)
     assert row["reduction"] > 0.1
+
+
+def test_stockout_blind_twin_scores_the_same_days_and_loses(path, res):
+    out = gate.run(path, fit_series=250, test_days=14, rounds=80, boot=5, threads=2, blind=True)
+    cfg = out["config"]
+    assert cfg["stockout_blind"] and not set(cfg["features"]) & set(STOCK_FEATURES)
+    assert cfg["quantiles"] == list(gate.BLIND_QUANTILES)
+    assert "stockout_blind" not in res["config"]
+    # same days and the same demand: rules on recorded sales score exactly as in the full run
+    assert out["data"]["scored_rows"] == res["data"]["scored_rows"]
+    assert set(out["groups"]["all"]["compare"]) == set(RECORDED)
+    for a, b in zip(
+        out["groups"]["all"]["compare"]["ma7"], res["groups"]["all"]["compare"]["ma7"], strict=True
+    ):
+        assert a["baseline_unsold"] == pytest.approx(b["baseline_unsold"], rel=1e-12)
+
+    def unsold(r, fill):
+        f = r["frontiers"]["unsoldzero"]
+        return bt.unsold_at(np.array(f["fill"]), np.array(f["unsold"]), fill)
+
+    # 40% of synthetic days lose their afternoon sales, which the blind twin cannot see
+    assert unsold(res, 0.9) < unsold(out, 0.9)

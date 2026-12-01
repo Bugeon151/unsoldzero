@@ -89,6 +89,10 @@ def test_baseline_rules():
     np.testing.assert_array_equal(BASELINES["last_week"][1](f, 1.0), f["r_lag7"])
     np.testing.assert_array_equal(BASELINES["last_week_recovered"][1](f, 1.0), f["lag7"])
     np.testing.assert_array_equal(BASELINES["ma7_safety"][1](f, 0.0), f["r_mean7"])
+    np.testing.assert_array_equal(BASELINES["promo"][1](f, 2.0), 2.0 * f["r_promo_base"])
+    np.testing.assert_array_equal(
+        BASELINES["promo_safety_recovered"][1](f, 1.0), f["promo_base"] + f["std14"]
+    )
     np.testing.assert_array_equal(
         BASELINES["ma7_safety_recovered"][1](f, 2.0), f["mean7"] + 2.0 * f["std14"]
     )

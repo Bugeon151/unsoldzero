@@ -18,10 +18,10 @@ Food Scale). Stores over-order because they plan from recorded sales, and sales 
 on exactly the days that matter: in the data I used, 44% of store-product-days had a
 stockout, so the till stopped counting while people kept coming. I measure success by one
 number: units left unsold while serving the same share of demand. On the dataset's
-official evaluation week UnsoldZero left 29.9% less unsold than the strongest baseline at
-90% of demand served and 30.8% less at 95%; on 179 stores it had never seen, 29.0% and
-30.2%. In a store, the same measure applies: count what is discarded per product each
-week before and after, at equal on-shelf availability.
+official evaluation week UnsoldZero left 29.9% less unsold than the strongest of twelve
+baselines at 90% of demand served and 30.8% less at 95%; on 179 stores it had never seen,
+29.0% and 30.2%. In a store, the same measure applies: count what is discarded per
+product each week before and after, at equal on-shelf availability.
 
 ## What it does
 
@@ -31,7 +31,7 @@ availability the store chooses, or at the availability its own costs imply (pric
 and what an unsold unit is still worth). It first estimates the demand hidden by stockouts, then
 predicts a range of demand for tomorrow, then picks the order that serves the chosen share
 of that demand. The page also replays past days so a store can see how much each way of
-ordering would have left unsold.
+ordering would have left unsold, and the order sheet downloads as a CSV.
 
 ## How I built it
 
@@ -45,8 +45,12 @@ ordering would have left unsold.
   promotion, calendar, stockout history), normalised by each product's own scale so one
   model serves every product. The deployed variant uses no store or product ids.
 - Evaluation: every policy orders from earlier days only; policies are compared by unsold
-  volume at the same fill rate, with bootstrap intervals over series. Baselines include
-  three store heuristics and a safety-stock rule fed with the same recovered demand.
+  volume at the same fill rate, with bootstrap intervals over series. Twelve baselines:
+  store heuristics, safety-stock rules and promotion-aware rules that see the same planned
+  discount the model sees, each on recorded sales and on recovered demand.
+- Checks on the headline: on days with no stockout, where nothing is estimated, the model
+  still left 24.2% less unsold (90% served) and 21.9% less (95%). Refitted without any stock
+  status, the model left more unsold: the full model beats that blind twin by 11.9%.
 - Every result comes from real store records. No synthetic data is used anywhere in the
   evaluation, and the two demo stores on the page were never shown to the model.
 - Web app: static, no server. The trees are exported to JSON and evaluated in the browser;
@@ -54,7 +58,7 @@ ordering would have left unsold.
 
 ## Results
 
-| held-out data | store-product-days | vs strongest baseline, 90% / 95% served | vs 7-day average, 90% / 95% |
+| held-out data | store-product-days | vs strongest of 12 baselines, 90% / 95% served | vs 7-day average, 90% / 95% |
 |---|---|---|---|
 | Official evaluation week, all stores | 331,843 | 29.9% / 30.8% | 38.1% / 42.5% |
 | Earlier two-week window | 666,888 | 26.6% / 25.6% | 35.8% / 39.3% |

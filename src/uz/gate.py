@@ -20,15 +20,16 @@ import polars as pl
 
 from uz import backtest as bt
 from uz.data import HOURLY, KEYS, load
-from uz.features import FEATURES, PORTABLE, RULE_COLUMNS, build
+from uz.features import FEATURES, PORTABLE, RULE_COLUMNS, STOCK_FEATURES, build
 from uz.model import QUANTILES, fit, predict
-from uz.policies import BASELINES, PRACTICE
+from uz.policies import BASELINES, PRACTICE, RECORDED
 from uz.recovery import WINDOW, overall, profiles, recover
 
 TARGETS = (0.80, 0.85, 0.90, 0.95)
 GATE_TARGETS = (0.90, 0.95)
 THRESHOLD = 0.15
 SHELF_LIVES = (1, 2, 3)
+BLIND_QUANTILES = (*QUANTILES, 0.99, 0.995)  # the blind model must order more to keep up
 GROUPS = {"all": (0, 99), "no_stockout": (0, 0), "out_1_3h": (1, 3), "out_4h_plus": (4, 99)}
 
 
@@ -105,12 +106,20 @@ def run(
     threads: int = 0,
     holdout_stores: float = 0.0,
     portable: bool = False,
+    blind: bool = False,
 ) -> dict:
     """`holdout_stores` keeps that share of stores out of fitting and scores only them;
-    `portable` drops the id features so the model can serve stores it has never seen."""
+    `portable` drops the id features so the model can serve stores it has never seen;
+    `blind` is the ablation: the same model with stock status taken away (fitted on
+    recorded sales, no stockout features), scored on the same days against the same demand."""
     t0 = time.time()
     paths = [train] if isinstance(train, str) else list(train)
     frame, cut, info = prepare(paths, test_days, seed, check_hash)
+    frame = frame.with_columns(truth="demand")
+    if blind:
+        frame = frame.with_columns(demand=pl.col("sale_amount").cast(pl.Float64))
+    rules = RECORDED if blind else BASELINES
+    quantiles = BLIND_QUANTILES if blind else QUANTILES
     feats = build(frame, info["scale_eps"])
     n = info["series"]
     pick = feats.select(KEYS).unique(maintain_order=True)
@@ -122,20 +131,34 @@ def run(
         fit_df = fit_df.filter(~pl.col("store_id").is_in(unseen))
         held = held.filter(pl.col("store_id").is_in(unseen))
     features = PORTABLE if portable else FEATURES
-    test = held.filter(pl.col("demand").is_not_null())
-    d, sid = test["demand"].to_numpy().astype(np.float64), test["sid"].to_numpy()
+    if blind:
+        features = [f for f in features if f not in STOCK_FEATURES]
+    del frame, feats  # the full frames are large and no longer needed
+    test = held.filter(pl.col("truth").is_not_null())
+    d, sid = test["truth"].to_numpy().astype(np.float64), test["sid"].to_numpy()
     hours = test["stock_hour6_22_cnt"].to_numpy()
     cols = {c: test[c].to_numpy().astype(np.float64) for c in RULE_COLUMNS}
-    grids = {**{k: g for k, (g, _) in BASELINES.items()}, "unsoldzero": np.array(QUANTILES)}
-    orders = {k: [rule(cols, p) for p in grid] for k, (grid, rule) in BASELINES.items()}
-    orders["unsoldzero"] = [
-        predict(fit(fit_df, a, rounds, threads, features), test) for a in QUANTILES
-    ]
+    grids = {**{k: g for k, (g, _) in rules.items()}, "unsoldzero": np.array(quantiles)}
+    model_orders = [predict(fit(fit_df, a, rounds, threads, features), test) for a in quantiles]
+    fit_info = {
+        "fit_stores": fit_df["store_id"].n_unique(),
+        "fit_series": fit_df.select(KEYS).n_unique(),
+        "fit_rows": fit_df.filter(pl.col("demand").is_not_null()).height,
+    }
+    del fit_df
+
+    def orders(k: str):
+        """One order vector per swept parameter. Rule orders are recomputed on each pass:
+        there are hundreds of them and keeping all would not fit in memory."""
+        if k == "unsoldzero":
+            return iter(model_orders)
+        grid, rule = rules[k]
+        return (rule(cols, p) for p in grid)
 
     def sums(mask: np.ndarray) -> dict[str, bt.Sums]:
         return {
-            k: bt.sweep(k, grids[k], (q[mask] for q in qs), d[mask], sid[mask], n)
-            for k, qs in orders.items()
+            k: bt.sweep(k, grids[k], (q[mask] for q in orders(k)), d[mask], sid[mask], n)
+            for k in grids
         }
 
     def at(s: bt.Sums, target: float) -> float:
@@ -145,7 +168,7 @@ def run(
     for g, (lo, hi) in GROUPS.items():
         mask = (hours >= lo) & (hours <= hi)
         s = sums(mask)
-        model, bases = s["unsoldzero"], {k: s[k] for k in BASELINES}
+        model, bases = s["unsoldzero"], {k: s[k] for k in rules}
         ci = bt.bootstrap(model, bases, TARGETS, boot, seed) if g == "all" else None
         compare = {}
         for k, b in bases.items():
@@ -174,13 +197,13 @@ def run(
     for life in SHELF_LIVES:
         ss = {
             k: bt.shelf_sweep(
-                k, grids[k], (q[whole].reshape(-1, test_days) for q in qs), grid_d, life
+                k, grids[k], (q[whole].reshape(-1, test_days) for q in orders(k)), grid_d, life
             )
-            for k, qs in orders.items()
+            for k in grids
         }
         rows = {}
         for t in GATE_TARGETS:
-            reach = [b for b in BASELINES if np.isfinite(at(ss[b], t))]
+            reach = [b for b in rules if np.isfinite(at(ss[b], t))]
             best = min(reach, key=lambda b: at(ss[b], t)) if reach else None
             rows[str(t)] = {
                 "model_unsold": at(ss["unsoldzero"], t),
@@ -199,7 +222,7 @@ def run(
     gate = {}
     for t in GATE_TARGETS:
         row = {}
-        for label, names in (("any_baseline", tuple(BASELINES)), ("store_practice", PRACTICE)):
+        for label, names in (("any_baseline", tuple(rules)), ("store_practice", PRACTICE)):
             best = strongest(names, t)
             red = bt.reduction(total["unsoldzero"], total[best], t) if best else float("nan")
             row[label] = {"strongest": best, "reduction": red}
@@ -210,8 +233,8 @@ def run(
     def wape(q: np.ndarray) -> float:
         return float(np.abs(q - d).sum() / d.sum())
 
-    point = {k: BASELINES[k][1](cols, 1.0) for k in BASELINES if "safety" not in k}
-    point["unsoldzero_q50"] = orders["unsoldzero"][QUANTILES.index(0.5)]
+    point = {k: rules[k][1](cols, 1.0) for k in rules if "safety" not in k}
+    point["unsoldzero_q50"] = model_orders[quantiles.index(0.5)]
     return {
         "data": {
             **info,
@@ -221,9 +244,7 @@ def run(
             "held_out_rows": held.height,
             "scored_rows": test.height,
             "scored_stores": test["store_id"].n_unique(),
-            "fit_stores": fit_df["store_id"].n_unique(),
-            "fit_series": fit_df.select(KEYS).n_unique(),
-            "fit_rows": fit_df.filter(pl.col("demand").is_not_null()).height,
+            **fit_info,
         },
         "groups": groups,
         "shelf_life": shelf,
@@ -250,7 +271,8 @@ def run(
             "bootstrap": boot,
             "holdout_stores": holdout_stores,
             "features": features,
-            "quantiles": list(QUANTILES),
+            "quantiles": list(quantiles),
+            **({"stockout_blind": True} if blind else {}),
         },
         "seconds": round(time.time() - t0, 1),
     }
@@ -317,11 +339,12 @@ def main() -> None:
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--holdout-stores", type=float, default=0.0)
     ap.add_argument("--portable", action="store_true")
+    ap.add_argument("--blind", action="store_true", help="ablation without stock status")
     ap.add_argument("--no-hash", action="store_true")
     a = ap.parse_args()
     res = run(
         a.train, a.fit_series, a.test_days, a.rounds, a.seed, not a.no_hash,
-        threads=a.threads, holdout_stores=a.holdout_stores, portable=a.portable,
+        threads=a.threads, holdout_stores=a.holdout_stores, portable=a.portable, blind=a.blind,
     )  # fmt: skip
     res = clean(res)
     out = Path(a.out)

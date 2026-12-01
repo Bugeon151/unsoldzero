@@ -1,7 +1,7 @@
 PY ?= python
 DATA ?= ../data
 
-.PHONY: setup test lint data gate eval holdout new-store web serve
+.PHONY: setup test lint data gate eval holdout new-store ablation web serve
 
 setup:
 	$(PY) -m pip install -e ".[dev]"
@@ -30,6 +30,11 @@ holdout:
 new-store:
 	$(PY) -m uz.gate --train $(DATA)/train.parquet $(DATA)/eval.parquet --test-days 7 \
 		--fit-series 50000 --holdout-stores 0.2 --portable --out results/new_store.json
+
+# the official run again with stock status taken away from the model
+ablation:
+	$(PY) -m uz.gate --train $(DATA)/train.parquet $(DATA)/eval.parquet --test-days 7 \
+		--fit-series 50000 --blind --out results/ablation_blind.json
 
 web:
 	$(PY) -m uz.export --data $(DATA)/train.parquet $(DATA)/eval.parquet --out docs/data

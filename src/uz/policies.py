@@ -13,7 +13,9 @@ Rule = Callable[[dict[str, np.ndarray], float], np.ndarray]
 
 
 def _rules(prefix: str, tag: str) -> dict[str, tuple[np.ndarray, Rule]]:
-    lag7, mean7, dow4, std14 = (prefix + c for c in ("lag7", "mean7", "dow4", "std14"))
+    lag7, mean7, dow4, std14, promo = (
+        prefix + c for c in ("lag7", "mean7", "dow4", "std14", "promo_base")
+    )
     return {
         # same weekday last week, scaled
         f"last_week{tag}": (MULT, lambda f, k: k * f[lag7]),
@@ -23,10 +25,13 @@ def _rules(prefix: str, tag: str) -> dict[str, tuple[np.ndarray, Rule]]:
         f"dow4{tag}": (MULT, lambda f, k: k * f[dow4]),
         # textbook safety stock: trailing mean plus z trailing standard deviations
         f"ma7_safety{tag}": (SAFETY, lambda f, z: f[mean7] + z * f[std14]),
+        # promotion-aware: what sold on recent days like tomorrow (discounted or regular)
+        f"promo{tag}": (MULT, lambda f, k: k * f[promo]),
+        f"promo_safety{tag}": (SAFETY, lambda f, z: f[promo] + z * f[std14]),
     }
 
 
 RECORDED = _rules("r_", "")  # on recorded sales: what a store can do today
 RECOVERED = _rules("", "_recovered")  # same rules fed with recovered demand
 BASELINES = {**RECORDED, **RECOVERED}
-PRACTICE = ("last_week", "ma7", "dow4")
+PRACTICE = ("last_week", "ma7", "dow4", "promo")

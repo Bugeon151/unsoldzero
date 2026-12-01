@@ -112,6 +112,7 @@ figure svg { display: block; width: 100%; height: auto; }
 figcaption { color: var(--soft); font-size: .9rem; margin-top: .5rem; }
 .key { display: inline-block; width: .8rem; height: .8rem; margin: 0 .35rem 0 0; vertical-align: -.05rem; }
 .key.rule { background: var(--rule); }
+.key.promo { background: var(--beet); margin-left: 1rem; }
 .key.uz { background: var(--green); margin-left: 1rem; }
 .unit { display: block; margin-top: .25rem; }
 svg text { font: 12px var(--text); fill: var(--soft); }
@@ -142,5 +143,7 @@ footer p { margin: 0; color: var(--soft); font-size: .9rem; max-width: 50rem; }
 @media (max-width: 40rem) {
   body { font-size: 1rem; }
   th, td { padding-right: .6rem; }
+  /* keep the order column on screen: recent sales give way on a phone */
+  #sheet th:nth-child(2), #sheet td:nth-child(2) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

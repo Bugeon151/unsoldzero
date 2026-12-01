@@ -7,17 +7,27 @@ import json
 from pathlib import Path
 
 RUNS = {"official": "eval_official", "holdout": "holdout14_full", "new_store": "new_store"}
+BLIND = "ablation_blind"  # the official run again, with stock status taken from the model
 FILLS = (0.9, 0.95)
+
+
+def _row(compare: dict, name: str, fill: float) -> dict:
+    return next(r for r in compare[name] if r["fill"] == fill)
+
+
+def _strongest(compare: dict, fill: float) -> str:
+    """The baseline that leaves least unsold at this fill, among those that reach it."""
+    reach = [k for k in compare if _row(compare, k, fill)["baseline_unsold"] is not None]
+    return min(reach, key=lambda k: _row(compare, k, fill)["baseline_unsold"])
 
 
 def one(res: dict) -> dict:
     all_ = res["groups"]["all"]["compare"]
     gate = res["gate"]["targets"]
     strong = [gate[str(f)]["any_baseline"] for f in FILLS]
-
-    def row(name: str, fill: float) -> dict:
-        return next(r for r in all_[name] if r["fill"] == fill)
-
+    # days with no stockout: demand is fully recorded there, nothing is estimated
+    seen = res["groups"]["no_stockout"]
+    seen_best = [_strongest(seen["compare"], f) for f in FILLS]
     d = res["data"]
     return {
         "first_day": d["held_out_first_day"],
@@ -27,9 +37,18 @@ def one(res: dict) -> dict:
         "strongest": [s["strongest"] for s in strong],
         "vs_strongest": [s["reduction"] for s in strong],
         "vs_strongest_ci": [
-            row(s["strongest"], f)["ci95"] for s, f in zip(strong, FILLS, strict=True)
+            _row(all_, s["strongest"], f)["ci95"] for s, f in zip(strong, FILLS, strict=True)
         ],
-        "vs_rule": [row("ma7", f)["reduction"] for f in FILLS],
+        "vs_rule": [_row(all_, "ma7", f)["reduction"] for f in FILLS],
+        "observed": {
+            "rows": seen["rows"],
+            "demand_share": seen["demand_share"],
+            "strongest": seen_best,
+            "vs_strongest": [
+                _row(seen["compare"], k, f)["reduction"]
+                for k, f in zip(seen_best, FILLS, strict=True)
+            ],
+        },
         "shelf": {
             life: [rows[str(f)]["reduction_vs_strongest"] for f in FILLS]
             for life, rows in res["shelf_life"]["by_days"].items()
@@ -41,10 +60,33 @@ def one(res: dict) -> dict:
     }
 
 
+def ablation(full: dict, blind: dict) -> dict:
+    """How much less the full model leaves unsold than its stockout-blind twin at equal
+    fill. Both runs must have scored the same days."""
+    same = ("scored_rows", "held_out_first_day", "held_out_last_day", "fit_series")
+    if any(full["data"][k] != blind["data"][k] for k in same) or not blind["config"].get(
+        "stockout_blind"
+    ):
+        raise ValueError("the ablation was not run on the same days as the official result")
+
+    def unsold(res: dict, fill: float) -> float | None:
+        return _row(res["groups"]["all"]["compare"], "ma7", fill)["model_unsold"]
+
+    pairs = [(unsold(full, f), unsold(blind, f)) for f in FILLS]
+    return {
+        "vs_blind": [None if b is None else 1 - a / b for a, b in pairs],
+        "blind_top_fill": max(blind["frontiers"]["unsoldzero"]["fill"]),
+    }
+
+
 def build(results: str) -> dict:
+    def read(name: str) -> dict:
+        return json.loads((Path(results) / f"{name}.json").read_text())
+
     out = {"fills": list(FILLS)}
     for key, name in RUNS.items():
-        out[key] = one(json.loads((Path(results) / f"{name}.json").read_text()))
+        out[key] = one(read(name))
+    out["ablation"] = ablation(read(RUNS["official"]), read(BLIND))
     return out
 
 

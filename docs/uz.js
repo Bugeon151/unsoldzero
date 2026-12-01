@@ -87,6 +87,24 @@ export function sevenDayAverage(s, t) {
 }
 
 /**
+ * Promotion-aware store rule: average recorded sales on the days of the last 28 that were
+ * like the order day (discounted if it is discounted, regular if not); the plain 28-day
+ * average when there were none.
+ */
+export function promoAware(s, t, discount) {
+  const promo = discount < 0.999;
+  let sum = 0;
+  let n = 0;
+  for (let i = t - 28; i < t; i++) {
+    if (s.discount[i] < 0.999 === promo) {
+      sum += s.sold[i];
+      n += 1;
+    }
+  }
+  return n ? sum / n : mean(s.sold, t - 28, t);
+}
+
+/**
  * Daily-level demand recovery for uploads: sales up to the sold-out hour divided by the
  * share of the intraday profile before it. Returns demand null when too little was seen.
  */
@@ -101,16 +119,17 @@ export function recoverDaily(sold, soldOutHour, model) {
 }
 
 /**
- * Replay days [from, to) of a store. UnsoldZero orders at the chosen level; the 7-day
- * average rule is scaled by one multiplier, found by bisection, so that it serves the
- * same share of demand. Days without a demand value are skipped.
+ * Replay days [from, to) of a store. UnsoldZero orders at the chosen level. Two store rules
+ * (7-day average, promotion-aware) are each scaled by one multiplier, found by bisection,
+ * so that they serve the same share of demand. Days without a demand value are skipped.
+ * `rule` is the 7-day average; `better` names the rule that left less unsold.
  */
 export function backtest(model, level, store, from, to) {
   const trees = model.models[level].trees;
   const n = to - from;
   const day = () => new Float64Array(n);
-  const uz = { order: day(), unsold: day(), lost: day() };
-  const rule = { order: day(), unsold: day(), lost: day() };
+  const blank = () => ({ order: day(), unsold: day(), lost: day() });
+  const uz = blank();
   const demand = day();
   const pairs = [];
   for (const s of store.series) {
@@ -123,35 +142,43 @@ export function backtest(model, level, store, from, to) {
       uz.order[i] += q;
       uz.unsold[i] += Math.max(q - d, 0);
       uz.lost[i] += Math.max(d - q, 0);
-      pairs.push([i, sevenDayAverage(s, t), d]);
+      pairs.push([i, d, sevenDayAverage(s, t), promoAware(s, t, s.discount[t])]);
     }
   }
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   const total = sum(demand);
   const fill = 1 - sum(uz.lost) / total;
-  const fillAt = (k) => 1 - pairs.reduce((x, [, b, d]) => x + Math.max(d - k * b, 0), 0) / total;
-  let lo = 0.1;
-  let hi = 20;
-  for (let i = 0; i < 60; i++) {
-    const k = (lo + hi) / 2;
-    if (fillAt(k) < fill) lo = k;
-    else hi = k;
-  }
-  const k = (lo + hi) / 2;
-  for (const [i, b, d] of pairs) {
-    rule.order[i] += k * b;
-    rule.unsold[i] += Math.max(k * b - d, 0);
-    rule.lost[i] += Math.max(d - k * b, 0);
-  }
   const tot = (p) => ({ order: sum(p.order), unsold: sum(p.unsold), lost: sum(p.lost) });
+  const scaled = (col) => {
+    const fillAt = (k) => 1 - pairs.reduce((x, p) => x + Math.max(p[1] - k * p[col], 0), 0) / total;
+    let lo = 0.1;
+    let hi = 20;
+    for (let i = 0; i < 60; i++) {
+      const k = (lo + hi) / 2;
+      if (fillAt(k) < fill) lo = k;
+      else hi = k;
+    }
+    const k = (lo + hi) / 2;
+    const out = blank();
+    for (const p of pairs) {
+      out.order[p[0]] += k * p[col];
+      out.unsold[p[0]] += Math.max(k * p[col] - p[1], 0);
+      out.lost[p[0]] += Math.max(p[1] - k * p[col], 0);
+    }
+    return { ...out, k, fill: fillAt(k), totals: tot(out) };
+  };
+  const rule = scaled(2);
+  const promo = scaled(3);
   return {
     dates: store.dates.slice(from, to),
     demand,
     uz,
     rule,
-    k,
+    promo,
+    better: promo.totals.unsold < rule.totals.unsold ? "promo" : "rule",
+    k: rule.k,
     days: pairs.length,
-    totals: { demand: total, fill, uz: tot(uz), rule: tot(rule), ruleFill: fillAt(k) },
+    totals: { demand: total, fill, uz: tot(uz), rule: rule.totals, promo: promo.totals, ruleFill: rule.fill },
   };
 }
 
@@ -173,29 +200,115 @@ export function levelForCosts(levels, price, cost, salvage = 0) {
   return { ratio, index, clamped };
 }
 
-/** Parse an upload: columns date, product, sold and optional sold_out_hour, discount,
- * holiday, promo. Returns a store in the demo format; missing days count as zero sales. */
+const COLUMNS = {
+  date: ["date", "day"],
+  product: ["product", "item", "sku", "name"],
+  sold: ["sold", "units", "quantity", "qty", "sales"],
+  sold_out_hour: ["sold_out_hour", "soldout_hour", "stockout_hour"],
+  discount: ["discount"],
+  holiday: ["holiday"],
+  promo: ["promo", "promotion"],
+};
+const MAX_DAYS = 800;
+
+/**
+ * Split delimited text into rows of trimmed cells. Handles a byte-order mark, quoted cells
+ * with doubled quotes, blank lines, and comma, semicolon or tab as the separator.
+ */
+export function splitCsv(text) {
+  const src = text.replace(/^﻿/, "");
+  const first = src.split(/\r?\n/, 1)[0];
+  const sep = [";", "\t"].reduce((best, c) => (first.split(c).length > first.split(best).length ? c : best), ",");
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  const endRow = () => {
+    row.push(cell.trim());
+    if (row.some((v) => v !== "")) rows.push(row);
+    row = [];
+    cell = "";
+  };
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '"' && src[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === sep) {
+      row.push(cell.trim());
+      cell = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && src[i + 1] === "\n") i += 1;
+      endRow();
+    } else cell += c;
+  }
+  endRow();
+  return { rows, sep };
+}
+
+function isoDate(v) {
+  const m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(v);
+  const iso = m && `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  if (!iso || Number.isNaN(Date.parse(`${iso}T00:00:00Z`)) || addDays(iso, 0) !== iso)
+    throw new Error(`cannot read the date "${v}". Write dates as 2026-11-02.`);
+  return iso;
+}
+
+/**
+ * Read a sales sheet: one row per product per day with date, product and sold, and
+ * optionally sold_out_hour, discount, holiday and promo. Rows for the same product and
+ * day are added up; days without a row count as zero sales.
+ */
 export function parseCsv(text, model) {
-  const rows = text.trim().split(/\r?\n/).map((r) => r.split(",").map((c) => c.trim()));
-  const head = rows.shift().map((h) => h.toLowerCase());
-  const col = (name) => head.indexOf(name);
-  const need = ["date", "product", "sold"].filter((c) => col(c) < 0);
+  const { rows, sep } = splitCsv(text);
+  if (rows.length < 2) throw new Error("the file has no rows");
+  const head = rows.shift().map((h) => h.toLowerCase().replace(/[\s-]+/g, "_"));
+  const at = Object.fromEntries(Object.entries(COLUMNS).map(([k, names]) => [k, head.findIndex((h) => names.includes(h))]));
+  const need = ["date", "product", "sold"].filter((c) => at[c] < 0);
   if (need.length) throw new Error(`missing column: ${need.join(", ")}`);
-  const dates = [...new Set(rows.map((r) => r[col("date")]))].sort();
+  const num = (r, name) => {
+    const v = at[name] < 0 ? "" : (r[at[name]] ?? "");
+    return v === "" ? null : Number(sep === ";" ? v.replace(",", ".") : v);
+  };
+  const days = new Map(); // "product\u0000date" -> merged row
+  for (const r of rows) {
+    const name = r[at.product] ?? "";
+    if (name === "") throw new Error("a row has no product name");
+    const date = isoDate(r[at.date] ?? "");
+    const sold = num(r, "sold") ?? 0;
+    if (!Number.isFinite(sold) || sold < 0) throw new Error(`bad sold value for ${name} on ${date}`);
+    const hour = num(r, "sold_out_hour");
+    if (hour != null && !(hour >= 0 && hour <= 23)) throw new Error(`sold_out_hour for ${name} on ${date} must be an hour from 0 to 23, or blank`);
+    const discount = num(r, "discount");
+    if (discount != null && !(discount > 0 && discount <= 1))
+      throw new Error(`discount for ${name} on ${date} must be a price factor above 0 and at most 1, such as 0.8 for 20% off`);
+    const flags = ["holiday", "promo"].map((c) => num(r, c) ?? 0);
+    if (flags.some((f) => f !== 0 && f !== 1)) throw new Error(`holiday and promo for ${name} on ${date} must be 0 or 1`);
+    const key = `${name}\u0000${date}`;
+    const d = days.get(key) ?? { name, date, sold: 0, hour: null, discount: 1, holiday: 0, promo: 0 };
+    d.sold += sold;
+    if (hour != null) d.hour = d.hour == null ? hour : Math.min(d.hour, hour);
+    if (discount != null) d.discount = discount;
+    d.holiday = Math.max(d.holiday, flags[0]);
+    d.promo = Math.max(d.promo, flags[1]);
+    days.set(key, d);
+  }
+  const dates = [...new Set([...days.values()].map((d) => d.date))].sort();
+  const span = Math.round((Date.parse(dates[dates.length - 1]) - Date.parse(dates[0])) / 864e5) + 1;
+  if (span > MAX_DAYS) throw new Error(`the file spans ${span} days, from ${dates[0]} to ${dates[dates.length - 1]}. Keep the most recent ${MAX_DAYS} days or check the dates.`);
   const full = [];
   for (let d = dates[0]; d <= dates[dates.length - 1]; d = addDays(d, 1)) full.push(d);
   const index = new Map(full.map((d, i) => [d, i]));
   const byProduct = new Map();
-  const num = (r, name, fallback) => {
-    const v = col(name) < 0 ? "" : r[col(name)];
-    return v === "" || v == null ? fallback : Number(v);
-  };
-  for (const r of rows) {
-    const name = r[col("product")];
-    if (!byProduct.has(name)) {
+  for (const d of days.values()) {
+    if (!byProduct.has(d.name)) {
       const zeros = () => full.map(() => 0);
-      byProduct.set(name, {
-        product: name,
+      byProduct.set(d.name, {
+        product: d.name,
         sold: zeros(),
         demand: zeros(),
         oos: zeros(),
@@ -204,17 +317,15 @@ export function parseCsv(text, model) {
         activity: zeros(),
       });
     }
-    const s = byProduct.get(name);
-    const i = index.get(r[col("date")]);
-    const sold = num(r, "sold", 0);
-    if (!Number.isFinite(sold) || sold < 0) throw new Error(`bad sold value for ${name}`);
-    const rec = recoverDaily(sold, num(r, "sold_out_hour", null), model);
-    s.sold[i] = sold;
+    const s = byProduct.get(d.name);
+    const i = index.get(d.date);
+    const rec = recoverDaily(d.sold, d.hour, model);
+    s.sold[i] = d.sold;
     s.demand[i] = rec.demand;
     s.oos[i] = rec.oos;
-    s.discount[i] = num(r, "discount", 1);
-    s.holiday[i] = num(r, "holiday", 0);
-    s.activity[i] = num(r, "promo", 0);
+    s.discount[i] = d.discount;
+    s.holiday[i] = d.holiday;
+    s.activity[i] = d.promo;
   }
   return { store: "upload", dates: full, series: [...byProduct.values()], replay: [] };
 }
