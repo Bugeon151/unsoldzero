@@ -155,6 +155,24 @@ export function backtest(model, level, store, from, to) {
   };
 }
 
+/**
+ * Level whose quantile is closest to the newsvendor critical ratio
+ * (price - cost) / (price - salvage): the share of days on which ordering one more unit
+ * pays off. Returns null for costs that make no sense. `clamped` says the ratio fell
+ * outside the quantiles the model was fitted for.
+ */
+export function levelForCosts(levels, price, cost, salvage = 0) {
+  if (![price, cost, salvage].every(Number.isFinite)) return null;
+  if (!(price > cost && cost > salvage && salvage >= 0)) return null;
+  const ratio = (price - cost) / (price - salvage);
+  let index = 0;
+  levels.forEach((lv, i) => {
+    if (Math.abs(lv.q - ratio) < Math.abs(levels[index].q - ratio)) index = i;
+  });
+  const clamped = ratio < levels[0].q || ratio > levels[levels.length - 1].q;
+  return { ratio, index, clamped };
+}
+
 /** Parse an upload: columns date, product, sold and optional sold_out_hour, discount,
  * holiday, promo. Returns a store in the demo format; missing days count as zero sales. */
 export function parseCsv(text, model) {

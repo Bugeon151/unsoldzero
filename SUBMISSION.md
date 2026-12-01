@@ -7,7 +7,7 @@ Track: Theme Track, Rethinking Waste.
 UnsoldZero
 
 Tomorrow's order for every fresh product: 29.9% less food left unsold at the same
-availability, measured on 331,843 real store-product-days.
+availability, measured on 331,843 real store-product-days from 898 stores. No synthetic data.
 
 ## Theme Track paragraph: the waste problem and how success is measured
 
@@ -27,7 +27,8 @@ week before and after, at equal on-shelf availability.
 
 A store uploads its daily sales (date, product, units sold, and optionally the hour a
 product sold out). UnsoldZero returns tomorrow's order quantity for every product at the
-availability the store chooses. It first estimates the demand hidden by stockouts, then
+availability the store chooses, or at the availability its own costs imply (price, cost
+and what an unsold unit is still worth). It first estimates the demand hidden by stockouts, then
 predicts a range of demand for tomorrow, then picks the order that serves the chosen share
 of that demand. The page also replays past days so a store can see how much each way of
 ordering would have left unsold.
@@ -46,6 +47,8 @@ ordering would have left unsold.
 - Evaluation: every policy orders from earlier days only; policies are compared by unsold
   volume at the same fill rate, with bootstrap intervals over series. Baselines include
   three store heuristics and a safety-stock rule fed with the same recovered demand.
+- Every result comes from real store records. No synthetic data is used anywhere in the
+  evaluation, and the two demo stores on the page were never shown to the model.
 - Web app: static, no server. The trees are exported to JSON and evaluated in the browser;
   a test runs the browser code under Node against the Python values.
 
@@ -82,4 +85,5 @@ python, lightgbm, polars, numpy, pyarrow, javascript, html, css, node, pytest, g
 
 - Code: https://github.com/Bugeon151/unsoldzero
 - Live page: https://bugeon151.github.io/unsoldzero/
-- Video: to be added after upload
+- Video: to be added after upload. The narration is synthetic speech (Piper, LibriTTS
+  voice, CC BY 4.0).

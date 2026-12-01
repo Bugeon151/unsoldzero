@@ -60,6 +60,25 @@ function fillLevels() {
   );
 }
 
+function applyCosts(event) {
+  event.preventDefault();
+  const [price, cost, salvage] = ["#c-price", "#c-cost", "#c-salvage"].map((id) => Number($(id).value));
+  const say = $("#cost-say");
+  const pick = uz.levelForCosts(state.model.levels, price, cost, salvage);
+  say.className = pick ? "" : "bad";
+  if (!pick) {
+    say.textContent = "These costs do not work: the price must be above the cost, and the cost above the value if unsold.";
+    return;
+  }
+  const lv = state.model.levels[pick.index];
+  state.level = pick.index;
+  document.querySelector(`#levels input[value="${pick.index}"]`).checked = true;
+  say.textContent = `With these costs an extra unit pays off while its chance of selling is above ${pct(1 - pick.ratio)}. That is the ${pct(pick.ratio)} point of tomorrow's demand; the closest level here serves about ${pct(lv.fill)} of demand.${
+    pick.clamped ? " Your costs point outside the levels this model was fitted for, so the nearest one is used." : ""
+  }`;
+  update();
+}
+
 /* ---------- order sheet ---------- */
 
 function renderSheet() {
@@ -256,6 +275,7 @@ async function start() {
   $("#store").addEventListener("change", (e) => selectStore([...state.demo.stores, state.upload][Number(e.target.value)]));
   $("#day").addEventListener("change", (e) => ((state.t = Number(e.target.value)), renderSheet()));
   $("#levels").addEventListener("change", (e) => ((state.level = Number(e.target.value)), update()));
+  $("#cost-form").addEventListener("submit", applyCosts);
   $("#more").addEventListener("click", () => ((state.all = !state.all), renderSheet()));
   $("#windows").addEventListener("click", (e) => {
     const span = Number(e.target.dataset.span);

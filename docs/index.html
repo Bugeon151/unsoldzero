@@ -35,6 +35,17 @@
         <fieldset id="levels"><legend>Share of demand to serve</legend></fieldset>
       </div>
     </div>
+    <details id="costs">
+      <summary>Or let your costs decide</summary>
+      <form id="cost-form">
+        <label>Selling price <input id="c-price" type="number" min="0" step="0.01" value="3.00" required></label>
+        <label>Cost to buy or bake <input id="c-cost" type="number" min="0" step="0.01" value="1.20" required></label>
+        <label>Value if unsold <input id="c-salvage" type="number" min="0" step="0.01" value="0.00" required></label>
+        <button type="submit">Use these costs</button>
+      </form>
+      <p id="cost-say">An extra unit is worth ordering while the chance of selling it is above
+        (price - cost) / (price - value if unsold).</p>
+    </details>
     <div class="scroll">
       <table id="sheet"><thead></thead><tbody></tbody><tfoot></tfoot></table>
     </div>

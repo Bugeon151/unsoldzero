@@ -1,7 +1,7 @@
 // Cross-language check: recompute features, orders and a store backtest from a fixture
 // written by the Python tests and compare with the Python values.
 import { readFileSync } from "node:fs";
-import { backtest, features, order, parseCsv, planOf, recoverDaily } from "../uz.js";
+import { backtest, features, levelForCosts, order, parseCsv, planOf, recoverDaily } from "../uz.js";
 
 const fx = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const { model, store, expect } = fx;
@@ -44,6 +44,16 @@ const csv = "date,product,sold,sold_out_hour\n2024-01-01,bread,5,\n2024-01-03,br
 const up = parseCsv(csv, { window: [6, 22], profile: new Array(16).fill(1 / 16), floor: 0.2 });
 if (up.dates.length !== 3 || up.series[0].sold[1] !== 0 || rel(up.series[0].demand[2], 12) > 1e-9)
   fail("parseCsv");
+
+const lv = [0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95].map((q) => ({ q }));
+const mid = levelForCosts(lv, 3, 1.2, 0.3); // ratio 0.667 -> 0.7
+if (mid.index !== 2 || mid.clamped || rel(mid.ratio, 1.8 / 2.7) > 1e-12) fail("levelForCosts mid");
+const low = levelForCosts(lv, 1, 0.8, 0); // ratio 0.2 -> lowest level, clamped
+if (low.index !== 0 || !low.clamped) fail("levelForCosts low");
+const high = levelForCosts(lv, 10, 0.2, 0); // ratio 0.98 -> highest level, clamped
+if (high.index !== 6 || !high.clamped) fail("levelForCosts high");
+for (const bad of [[1, 1, 0], [1, 2, 0], [1, 0.5, 0.5], [1, 0.5, -1], [NaN, 0.5, 0]])
+  if (levelForCosts(lv, ...bad) !== null) fail(`levelForCosts accepts ${bad}`);
 
 console.log(JSON.stringify({ rows: expect.rows.length, worstFeature, orderMatch: share,
   uzUnsold: bt.totals.uz.unsold, ruleUnsold: bt.totals.rule.unsold, k: bt.k }));

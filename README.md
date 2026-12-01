@@ -50,10 +50,12 @@ Judges: [JUDGES.md](JUDGES.md) is a two-minute guide. The Devpost text is in
 
 ## Web app
 
+![Order sheet for a store the model never saw](media/order-sheet.jpg)
+
 `docs/` is a static site with no server and no build step. It shows the order sheet for
 two stores the model never saw, replays their evaluation week against the 7-day rule at
-the same availability, plays back a sold-out day hour by hour, and runs the same model
-on a CSV you upload. The model is evaluated in the browser by `docs/uz.js`;
+the same availability, plays back a sold-out day hour by hour, lets costs (price, cost, salvage value) set the
+share of demand to serve, and runs the same model on a CSV you upload. The model is evaluated in the browser by `docs/uz.js`;
 `tests/test_web.py` runs that code under Node and checks it against Python.
 
 ```bash

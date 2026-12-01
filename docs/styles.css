@@ -72,6 +72,14 @@ fieldset span {
 fieldset input:checked + span { background: var(--green); color: #fff; }
 fieldset input:focus-visible + span { outline: 3px solid var(--beet); outline-offset: 2px; }
 
+details { margin-top: 1rem; }
+summary { cursor: pointer; color: var(--green); font-weight: 600; width: fit-content; }
+#cost-form { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: end; margin-top: .75rem; }
+#cost-form input { display: block; margin-top: .2rem; width: 7.5rem; font: inherit; font-size: .95rem;
+  padding: .35rem .5rem; border: 1.5px solid var(--ink); border-radius: 3px; }
+#cost-say { color: var(--soft); font-size: .95rem; max-width: 44rem; margin: .6rem 0 0; }
+#cost-say.bad { color: var(--beet); font-weight: 600; }
+
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; margin-top: 1.25rem; }
 th, td { padding: .5rem .75rem .5rem 0; text-align: right; white-space: nowrap; }

@@ -14,6 +14,8 @@ Theme Track, Rethinking Waste. The waste: fresh food a store orders and never se
 
 ## By judging criterion
 
+Every number below comes from real store records: 898 stores, no synthetic data.
+
 **Impact on the waste problem (35%).** Prevention sits at the top of the EPA Wasted Food
 Scale, above donation, composting and recycling. UnsoldZero acts there: it changes what is
 ordered. On the dataset's official evaluation week (331,843 store-product-days) it left
@@ -28,7 +30,9 @@ against the Python values.
 
 **Feasibility (20%).** No hardware and no integration: a CSV of daily sales is enough. The
 model uses no store or product ids, and on 179 stores it had never seen it kept the same
-gain (29.0% and 30.2%). It runs in the browser, so sales data never leaves the store.
+gain (29.0% and 30.2%). It runs in the browser, so sales data never leaves the store. A store can pick the share
+of demand to serve directly, or enter price, cost and salvage value and let the
+newsvendor ratio pick it.
 The approach has field evidence: a WWF and Pacific Coast Food Waste Commitment study of AI
 ordering in 1,300 grocery stores reported 14.8% less food waste per store.
 

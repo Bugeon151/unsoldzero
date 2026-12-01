@@ -1,18 +1,22 @@
 # Demo video script
 
 `python video/make_video.py` films the real page and writes
-`video/out/unsoldzero-demo.mp4` (1920x1080, 30 fps, about 2:05, no sound). Numbers in the
-captions are read from the page and from `docs/data/results.json` while filming, so they
-always match what is on screen. The lines below can be read as narration.
+`video/out/unsoldzero-demo.mp4` (1920x1080, 30 fps, about 2:15). Numbers in the captions
+and the narration are read from the page and from `docs/data/results.json` while filming,
+so they always match what is on screen.
 
-| scene | on screen | line |
-|---|---|---|
-| 1 | title card | Every evening, shops bin fresh food they ordered and never sold. The world wasted 1.05 billion tonnes of food in 2022, 131 million tonnes of it in retail. |
-| 2 | card | Most stores order from last week's sales. But when a shelf runs empty, the till stops counting while people keep coming. In this data that happened on 44% of product-days. |
-| 3 | sold-out day playback | A real product on a real day. It sold out at noon. The till recorded 6.4 units; demand was about 11.1. 42% of that day's demand is missing from the sales record. |
-| 4 | card | UnsoldZero estimates the demand that sold-out days hide, predicts the range of tomorrow's demand for every product, and orders just enough to serve the share of demand you choose. |
-| 5 | order sheet | This is tomorrow's order sheet for a store the model has never seen. Choose how much demand to serve; both columns are held to the same availability. Yellow marks what each way of ordering left unsold. |
-| 6 | store replay | Over the evaluation week both served the same share of demand, and UnsoldZero left 37% less unsold. Over the last 28 days, 39% less. |
-| 7 | results table | Across 898 stores and 331,843 store-product-days: 29.9% less unsold than the strongest baseline. On 179 stores the model never saw, with no store or product ids: 29.0%. |
-| 8 | upload | No hardware, no integration. A CSV of daily sales is enough, and it stays in the browser. |
-| 9 | closing card | These results replay real demand records with different orders; they are not a field trial. Open source, every number reproducible. Order what will sell tomorrow. |
+Narration is synthetic speech: Piper with the LibriTTS voice (CC BY 4.0), added when
+`UZ_VOICE` points to the voice file. Without it the script writes the same video with
+captions only. `video/make_shots.py` writes the screenshots in `media/`.
+
+| scene | narration, as generated for the current data |
+|---|---|
+| 01-waste | Every evening, shops throw away fresh food they ordered and never sold. The world wasted 1.05 billion tonnes of food in 2022. 131 million tonnes of that was in retail. |
+| 02-why | Most stores order from last week's sales. But when a shelf runs empty, the till stops counting, while customers keep coming. In the data used here, that happened on 44% of product days. |
+| 03-hidden | Here is a real product on a real day. It sold out at 12 o'clock. The till recorded 6.4 units, but estimated demand was 11.1. 42% of that day's demand is missing from the sales record. |
+| 04-how | UnsoldZero does three things. It estimates the demand that sold-out days hide. It predicts the range of tomorrow's demand for every product. And it orders just enough to serve the share of demand you choose. |
+| 05-order | This is tomorrow's order sheet for a real store the model has never seen. You choose how much demand to serve, or let your costs decide. Both columns are held to the same availability. That day, the seven day rule left 101.4 units unsold. UnsoldZero left 56.4. |
+| 06-replay | Replaying the store's evaluation week, both ways of ordering served 93.5% of demand. UnsoldZero left 37% less unsold. Over the last 28 days, 39% less. |
+| 07-measured | Across 898 stores and 331,843 store product days, UnsoldZero left 29.9% less unsold than the strongest baseline. On 179 stores it had never seen, with no store or product identifiers, 29.0%. These are real store records, not synthetic data. |
+| 08-yours | There is no hardware and no integration. A file of daily sales is enough, and it never leaves the browser. |
+| 09-close | These results replay real demand records with different orders. They are not a field trial. The code is open, and every number can be reproduced. UnsoldZero. Order what will sell tomorrow. |
