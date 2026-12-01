@@ -78,8 +78,8 @@ data comes from one retailer in one country.
 
 ## What's next
 
-- A pilot with one bakery or grocer: weigh discards for four weeks before and four weeks
-  after, at equal availability.
+- The pilot in PILOT.md: 8 stores for one week, half of each store's fresh products on
+  UnsoldZero, discards weighed in both halves.
 - Per-product shelf life and case-pack sizes in the order.
 - Markdown timing: when a product is selling slower than forecast, suggest a discount
   before it becomes waste.
